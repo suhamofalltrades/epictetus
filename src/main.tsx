@@ -1,0 +1,1051 @@
+import {
+  lazy,
+  Suspense,
+  useState,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
+import { createRoot } from "react-dom/client";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import * as Dialog from "@radix-ui/react-dialog";
+import { motion, MotionConfig } from "motion/react";
+import {
+  ArrowUp,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Command,
+  FileText,
+  FolderPlus,
+  FolderOpen,
+  Landmark,
+  LoaderCircle,
+  PanelLeft,
+  Plus,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Square,
+  Trash2,
+  X,
+  BookOpen,
+  MessageSquare,
+  Search,
+  Layers3,
+} from "lucide-react";
+import "@fontsource-variable/inter/index.css";
+import { Button } from "./components/ui/button";
+import type { Source } from "./Answer";
+import { themes, paint, parsePalette } from "./theme";
+import "./style.css";
+const Answer = lazy(() => import("./Answer"));
+const defaults = {
+  provider: "Ollama",
+  url: "http://127.0.0.1:11434",
+  model: "",
+  useKey: false,
+  budget: 6000,
+  limit: 5,
+};
+type Message = {
+  role: "user" | "assistant";
+  content: string;
+  sources?: Source[];
+};
+type Chat = { id: string; messages: Message[] };
+type Status = {
+  count?: number;
+  errors?: string[];
+  n?: number;
+  total?: number;
+  name?: string;
+};
+function load<T>(key: string, fallback: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function save(key: string, value: unknown) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+function remote(url: string) {
+  try {
+    return !["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return true;
+  }
+}
+function Icon({
+  title,
+  children,
+  action,
+  disabled = false,
+}: {
+  title: string;
+  children: ReactNode;
+  action: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Button
+      size="icon"
+      title={title}
+      aria-label={title}
+      disabled={disabled}
+      onClick={action}
+    >
+      {children}
+    </Button>
+  );
+}
+function Logo() {
+  return (
+    <span className="logo">
+      <Landmark size={18} strokeWidth={1.8} />
+    </span>
+  );
+}
+function App() {
+  const [config, setConfig] = useState(() => load("provider", defaults));
+  const [draft, setDraft] = useState(config),
+    [key, setKey] = useState(""),
+    [forget, setForget] = useState(false);
+  const [roots, setRoots] = useState<string[]>(() => load("roots", []));
+  const [models, setModels] = useState<string[]>([]),
+    [online, setOnline] = useState(false);
+  const [status, setStatus] = useState<Status>({}),
+    [busy, setBusy] = useState(false),
+    [pending, setPending] = useState("");
+  const [chats, setChats] = useState<Chat[]>(() => load("chats", [])),
+    [id, setId] = useState("");
+  const [q, setQ] = useState(""),
+    [error, setError] = useState(""),
+    [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState(window.innerWidth < 820);
+  const [panel, setPanel] = useState(config.model ? "" : "Connect a model");
+  const [source, setSource] = useState<Source>(),
+    [tab, setTab] = useState("Connection");
+  const [theme, setTheme] = useState(() => load("theme", "Neutral"));
+  const [custom, setCustom] = useState(() => load("custom", themes.Neutral));
+  const input = useRef<HTMLTextAreaElement>(null),
+    end = useRef<HTMLDivElement>(null);
+  const messages = chats.find((c) => c.id === id)?.messages ?? [];
+  const onboarding = !config.model;
+  const scanning = status.count === undefined;
+  const palettes = { ...themes, Custom: custom } as typeof themes;
+  const palette = palettes[theme] ?? themes.Neutral;
+  const current = useRef({ draft, config, roots, busy, scanning, panel });
+  current.current = { draft, config, roots, busy, scanning, panel };
+  function send(op: string, args: object = {}) {
+    return invoke("request", { message: { op, ...args } }).catch((e) => {
+      setError(String(e));
+      setPending("");
+      setBusy(false);
+    });
+  }
+  function scan(paths: string[]) {
+    setStatus({});
+    send("scan", { roots: paths });
+  }
+  function updateLast(change: (m: Message) => Message) {
+    setChats((prev) =>
+      prev.map((c, i) =>
+        i
+          ? c
+          : {
+              ...c,
+              messages: c.messages.map((m, j) =>
+                j === c.messages.length - 1 ? change(m) : m,
+              ),
+            },
+      ),
+    );
+  }
+  useEffect(() => {
+    let active = true;
+    const off = listen<{ event: string; data: any }>(
+      "backend",
+      ({ payload: { event, data } }) => {
+        if (!active) return;
+        const state = current.current;
+        switch (event) {
+          case "index":
+            setStatus(data);
+            break;
+          case "error":
+            setPending("");
+            setError(data.message);
+            if (["ask", "models"].includes(data.op)) setOnline(false);
+            if (data.op === "engine") setBusy(false);
+            break;
+          case "models":
+            setPending("");
+            setModels(data);
+            setOnline(true);
+            setDraft((d) => ({ ...d, model: d.model || data[0] || "" }));
+            break;
+          case "saved":
+            save("provider", state.draft);
+            setConfig(state.draft);
+            setKey("");
+            setForget(false);
+            setPending("");
+            setPanel(state.config.model ? "" : "Choose folders");
+            break;
+          case "sources":
+            updateLast((m) => ({ ...m, sources: data }));
+            break;
+          case "token":
+            setOnline(true);
+            updateLast((m) => ({ ...m, content: m.content + data }));
+            break;
+          case "done":
+            setBusy(false);
+            updateLast((m) => ({
+              ...m,
+              content: m.content || "Response interrupted.",
+            }));
+            break;
+        }
+      },
+    );
+    off
+      .then(() => {
+        if (!active) return;
+        scan(roots);
+        if (config.model) {
+          setPending("models");
+          send("models", { config });
+        }
+      })
+      .catch(() =>
+        setError("Desktop engine unavailable. Launch Epictetus through Tauri."),
+      );
+    const timer = setInterval(() => {
+      const s = current.current;
+      if (s.roots.length && !s.busy && !s.scanning && !s.panel) scan(s.roots);
+    }, 120000);
+    return () => {
+      active = false;
+      off.then((f) => f());
+      clearInterval(timer);
+    };
+  }, []);
+  useEffect(() => {
+    if (!busy) {
+      try {
+        save("chats", chats);
+      } catch {
+        setError(
+          "Chat storage is full. Delete older conversations to save new chats.",
+        );
+      }
+    }
+  }, [chats, busy]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [chats, id]);
+  useEffect(() => {
+    paint(palette);
+    save("theme", theme);
+  }, [theme, custom]);
+  function show(name: string) {
+    setError("");
+    setQuery("");
+    setDraft(config);
+    setKey("");
+    setForget(false);
+    setTab("Connection");
+    setPanel(name);
+  }
+  function fresh() {
+    if (busy) return;
+    show("");
+    setId("");
+    setQ("");
+    setTimeout(() => input.current?.focus(), 80);
+  }
+  function choose(chat: string) {
+    setId(chat);
+    show("");
+    if (innerWidth < 820) setCollapsed(true);
+  }
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && busy && !panel) send("stop");
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        onboarding ||
+        pending ||
+        panel === "Choose folders"
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if (["k", "n", "b", ","].includes(key)) e.preventDefault();
+      if (key === "k") show("Commands");
+      if (key === "n") fresh();
+      if (key === "b") setCollapsed((c) => !c);
+      if (key === "," && !busy) show("Settings");
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  });
+  async function add() {
+    try {
+      const paths = await open({
+        directory: true,
+        multiple: true,
+        title: "Choose knowledge folders",
+      });
+      if (paths?.length) changeRoots([...new Set([...roots, ...paths])]);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  function changeRoots(paths: string[]) {
+    setRoots(paths);
+    save("roots", paths);
+    scan(paths);
+  }
+  function ask() {
+    if (!q.trim() || busy || scanning) return;
+    const next = id || crypto.randomUUID();
+    const history = messages
+      .slice(-4)
+      .map(({ role, content }) => ({ role, content }));
+    const chat: Chat = {
+      id: next,
+      messages: [
+        ...messages,
+        { role: "user", content: q.trim() },
+        { role: "assistant", content: "" },
+      ],
+    };
+    setChats([chat, ...chats.filter((c) => c.id !== next)]);
+    setId(next);
+    setBusy(true);
+    setError("");
+    setQ("");
+    send("ask", { q: q.trim(), config, history });
+  }
+  function submit(op: string) {
+    setError("");
+    setPending(op);
+    send(op, { config: { ...draft, key, forget } });
+  }
+  const commands: [string, string, () => void][] = [
+    ["New conversation", "N", fresh],
+    [
+      "Toggle sidebar",
+      "B",
+      () => {
+        setCollapsed(!collapsed);
+        show("");
+      },
+    ],
+    ["Settings", ",", () => show("Settings")],
+    ["Manage folders", "", () => show("Folders")],
+    [
+      "Refresh index",
+      "",
+      () => {
+        scan(roots);
+        show("");
+      },
+    ],
+    ...chats.map(
+      (c) =>
+        [c.messages[0].content, "", () => choose(c.id)] as [
+          string,
+          string,
+          () => void,
+        ],
+    ),
+  ];
+  const issue = error && (
+    <div className="error" role="alert">
+      {error}
+      <Icon title="Dismiss" action={() => setError("")}>
+        <X />
+      </Icon>
+    </div>
+  );
+  const warning = (url: string) =>
+    remote(url) && (
+      <div className="warning">
+        Remote provider at {url} receives your question, retrieved passages and
+        up to four previous messages.
+        {url.startsWith("http:")
+          ? " HTTP sends these and any key unencrypted."
+          : ""}
+      </div>
+    );
+  const folders = (
+    <div className="stack">
+      <p>
+        Your files stay in place. Epictetus builds a searchable index on this
+        device and checks for changes automatically.
+      </p>
+      <Button variant="outline" onClick={add}>
+        <FolderPlus />
+        Add folders
+      </Button>
+      {roots.map((r) => (
+        <div className="row" key={r}>
+          <FolderOpen />
+          <span className="flex-1 break-all">{r}</span>
+          <Icon
+            title={"Remove " + r}
+            action={() => changeRoots(roots.filter((x) => x !== r))}
+          >
+            <X />
+          </Icon>
+        </div>
+      ))}
+      <div className="row muted">
+        {scanning ? (
+          <>
+            <LoaderCircle className="animate-spin" />
+            {status.n} / {status.total} · {status.name}
+          </>
+        ) : (
+          <>
+            <Check />
+            {status.count} indexed files
+            <Icon action={() => scan(roots)} title="Refresh index">
+              <RefreshCw />
+            </Icon>
+          </>
+        )}
+      </div>
+      {status.errors?.map((e, i) => (
+        <small className="error" key={i}>
+          {e}
+        </small>
+      ))}
+      <Button variant="default" onClick={() => show("")}>
+        {roots.length ? "Start chatting" : "Continue without folders"}
+        <ArrowRight />
+      </Button>
+    </div>
+  );
+  const connection = (
+    <fieldset disabled={!!pending} className="stack">
+      <div className="switch">
+        {["Ollama", "OpenAI compatible"].map((p) => (
+          <button
+            key={p}
+            aria-pressed={draft.provider === p}
+            onClick={() => {
+              if (p !== draft.provider) {
+                setDraft({
+                  ...draft,
+                  provider: p,
+                  url:
+                    p === "Ollama" ? defaults.url : "https://api.openai.com/v1",
+                  model: "",
+                  useKey: false,
+                });
+                setModels([]);
+                setOnline(false);
+                setKey("");
+                setForget(false);
+              }
+            }}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+      <label>
+        Base URL
+        <input
+          value={draft.url}
+          onChange={(e) => {
+            setDraft({
+              ...draft,
+              url: e.target.value,
+              model: "",
+              useKey: false,
+            });
+            setOnline(false);
+            setModels([]);
+            setKey("");
+            setForget(false);
+          }}
+        />
+      </label>
+      <label>
+        API key <span className="muted font-normal">· Optional</span>
+        <input
+          type="password"
+          autoComplete="off"
+          placeholder={
+            draft.useKey
+              ? "Stored in system keychain"
+              : "Stored only in your system keychain"
+          }
+          value={key}
+          onChange={(e) => {
+            setKey(e.target.value);
+            setDraft({
+              ...draft,
+              useKey:
+                !!e.target.value || (draft.url === config.url && config.useKey),
+            });
+            setForget(false);
+            setOnline(false);
+          }}
+        />
+      </label>
+      {config.useKey && draft.url === config.url && !key && (
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={forget}
+            onChange={(e) => {
+              setForget(e.target.checked);
+              setDraft({ ...draft, useKey: !e.target.checked });
+            }}
+          />
+          Delete saved key on save
+        </label>
+      )}
+      <div className="flex items-end gap-2">
+        <label className="flex-1 min-w-0">
+          Model ID
+          <input
+            list="models"
+            value={draft.model}
+            placeholder="Discover or enter a model"
+            onChange={(e) => setDraft({ ...draft, model: e.target.value })}
+          />
+          <datalist id="models">
+            {models.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </datalist>
+        </label>
+        <Button variant="outline" onClick={() => submit("models")}>
+          {pending === "models" ? (
+            <LoaderCircle className="animate-spin" />
+          ) : (
+            <RefreshCw />
+          )}
+          Test & discover
+        </Button>
+      </div>
+      {online && (
+        <small className="row accent">
+          <Check />
+          Connected · {models.length} models available
+        </small>
+      )}
+      {warning(draft.url)}
+      <Button
+        variant="default"
+        disabled={!draft.model.trim() || !draft.url.trim()}
+        onClick={() => submit("save")}
+      >
+        {pending === "save"
+          ? "Saving…"
+          : onboarding
+            ? "Continue"
+            : "Save connection"}
+        <ArrowRight />
+      </Button>
+    </fieldset>
+  );
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="shell">
+        {!collapsed && (
+          <motion.aside
+            initial={{ opacity: 0, x: -8 }}
+            animate={{ opacity: 1, x: 0 }}
+          >
+            <div className="row brand">
+              <Logo />
+              Epictetus
+              <span className="flex-1" />
+              <Icon title="Collapse sidebar" action={() => setCollapsed(true)}>
+                <PanelLeft />
+              </Icon>
+            </div>
+            <Button
+              variant="outline"
+              className="nav"
+              disabled={busy}
+              onClick={fresh}
+            >
+              <Plus />
+              New chat<kbd>⌘ N</kbd>
+            </Button>
+            <Button className="nav" onClick={() => show("Commands")}>
+              <Search />
+              Search chats<kbd>⌘ K</kbd>
+            </Button>
+            <Button
+              className="nav"
+              disabled={busy}
+              onClick={() => show("Folders")}
+            >
+              <FolderOpen />
+              Folders<span className="ml-auto muted">{roots.length}</span>
+            </Button>
+            <h4>Conversations</h4>
+            <div className="history">
+              {!chats.length && <p>Your chats will appear here.</p>}
+              {chats.map((c) => (
+                <div
+                  className={"row chat " + (id === c.id ? "selected" : "")}
+                  key={c.id}
+                >
+                  <button
+                    className="truncate flex-1 text-left"
+                    disabled={busy}
+                    onClick={() => choose(c.id)}
+                  >
+                    {c.messages[0].content}
+                  </button>
+                  <Icon
+                    disabled={busy}
+                    title="Delete conversation"
+                    action={() => {
+                      setChats(chats.filter((x) => x.id !== c.id));
+                      if (id === c.id) fresh();
+                    }}
+                  >
+                    <Trash2 />
+                  </Icon>
+                </div>
+              ))}
+            </div>
+            <Button
+              className="nav small"
+              disabled={busy}
+              onClick={() => show("Folders")}
+            >
+              {scanning ? (
+                <>
+                  <LoaderCircle className="animate-spin" />
+                  Indexing {status.n}/{status.total}
+                </>
+              ) : (
+                <>
+                  <Layers3 />
+                  {status.count} files indexed{" "}
+                  {status.errors?.length ? "· Review" : ""}
+                </>
+              )}
+            </Button>
+            <Button
+              className="nav"
+              disabled={busy || !!pending}
+              onClick={() => show("Settings")}
+            >
+              <Settings2 />
+              Settings<kbd>⌘ ,</kbd>
+            </Button>
+          </motion.aside>
+        )}
+        <main>
+          <header>
+            {collapsed && (
+              <Icon title="Open sidebar" action={() => setCollapsed(false)}>
+                <PanelLeft />
+              </Icon>
+            )}
+            <Button disabled={busy || !!pending} onClick={() => show("Models")}>
+              <span className={online ? "dot online" : "dot"} />
+              <span className="truncate">{config.model || "Choose model"}</span>
+              <ChevronDown />
+            </Button>
+            <div className="flex-1" />
+            <span className="row small muted privacy">
+              <ShieldCheck />
+              {remote(config.url) ? "Remote model" : "Local model"}
+            </span>
+            <Icon title="Commands" action={() => show("Commands")}>
+              <Command />
+            </Icon>
+          </header>
+          <section className={messages.length ? "thread" : "welcome"}>
+            {messages.length ? (
+              <div className="column">
+                {messages.map((m, i) =>
+                  m.role === "user" ? (
+                    <div key={i} className="question">
+                      {m.content}
+                    </div>
+                  ) : (
+                    <article key={i}>
+                      <div className="row font-semibold mb-3">
+                        <Logo />
+                        Epictetus
+                      </div>
+                      {m.content ? (
+                        <Suspense fallback={m.content}>
+                          <Answer
+                            {...m}
+                            preview={(s) => {
+                              setSource(s);
+                              show("Source preview");
+                            }}
+                          />
+                        </Suspense>
+                      ) : (
+                        <span className="muted">Searching your library…</span>
+                      )}
+                    </article>
+                  ),
+                )}
+                <div ref={end} />
+              </div>
+            ) : (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="column"
+              >
+                <Landmark
+                  size={38}
+                  strokeWidth={1.45}
+                  className="accent mx-auto"
+                />
+                <h1>Ask your library</h1>
+                <p>
+                  {roots.length
+                    ? "Find answers across your local files, with sources."
+                    : "Add a folder to ground your answers in local files."}
+                </p>
+              </motion.div>
+            )}
+          </section>
+          <div className="column compose">
+            {!panel && issue}
+            <div className="composer">
+              <textarea
+                ref={input}
+                aria-label="Message"
+                placeholder="Ask a question…"
+                rows={2}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    ask();
+                  }
+                }}
+              />
+              <div className="row">
+                <Button disabled={busy} onClick={() => show("Folders")}>
+                  <FolderOpen />
+                  {roots.length
+                    ? roots.length + " folder" + (roots.length === 1 ? "" : "s")
+                    : "Add folders"}
+                  <ChevronDown />
+                </Button>
+                <div className="flex-1" />
+                <Button
+                  variant="default"
+                  size="icon"
+                  aria-label={busy ? "Stop response" : "Send message"}
+                  disabled={!busy && (!q.trim() || scanning)}
+                  onClick={() => (busy ? send("stop") : ask())}
+                >
+                  {busy ? <Square fill="currentColor" /> : <ArrowUp />}
+                </Button>
+              </div>
+            </div>
+            {remote(config.url) ? (
+              warning(config.url)
+            ) : (
+              <div className="hint">
+                Enter to send · Shift + Enter for a new line
+              </div>
+            )}
+            {!messages.length && roots.length > 0 && (
+              <div className="flex gap-2 justify-center flex-wrap mt-5">
+                {["Summarize a topic", "Find a reference", "Explain code"].map(
+                  (s, i) => (
+                    <button
+                      className="chip"
+                      key={s}
+                      onClick={() => {
+                        setQ(
+                          [
+                            "Summarize what my files say about ",
+                            "Find references in my files to ",
+                            "Explain how this code works: ",
+                          ][i],
+                        );
+                        input.current?.focus();
+                      }}
+                    >
+                      {[<BookOpen />, <Search />, <FileText />][i]}
+                      {s}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+      <Dialog.Root
+        open={!!panel}
+        onOpenChange={(v) => {
+          if (!v && !onboarding && !pending && panel !== "Choose folders")
+            show("");
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay
+            className={
+              "overlay " +
+              (onboarding || panel === "Choose folders" ? "intro" : "")
+            }
+          />
+          <Dialog.Content
+            aria-describedby={undefined}
+            className={
+              "dialog " +
+              (onboarding || panel === "Choose folders" ? "wizard" : "")
+            }
+          >
+            {onboarding || panel === "Choose folders" ? (
+              <div className="row brand">
+                <Logo />
+                Epictetus
+                <span className="ml-auto small muted">
+                  Step {onboarding ? "1" : "2"} of 2
+                </span>
+              </div>
+            ) : (
+              <Dialog.Close asChild>
+                <Button
+                  size="icon"
+                  aria-label="Close"
+                  className="absolute top-4 right-4"
+                >
+                  <X />
+                </Button>
+              </Dialog.Close>
+            )}
+            <Dialog.Title>{panel}</Dialog.Title>
+            {onboarding && (
+              <p className="mb-5">
+                Choose where answers come from. Your files and search index stay
+                on this device.
+              </p>
+            )}
+            {panel === "Settings" && (
+              <div className="switch mb-5">
+                {["Connection", "Appearance", "Retrieval"].map((t) => (
+                  <button
+                    disabled={!!pending}
+                    key={t}
+                    aria-pressed={tab === t}
+                    onClick={() => setTab(t)}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
+            {(onboarding || (panel === "Settings" && tab === "Connection")) &&
+              connection}
+            {panel === "Settings" && tab === "Appearance" && (
+              <div className="stack">
+                {Object.entries(palettes)
+                  .filter(
+                    ([k]) => k !== "Custom" || localStorage.getItem("custom"),
+                  )
+                  .map(([k, p]) => (
+                    <Button
+                      key={k}
+                      className="nav"
+                      onMouseEnter={() => paint(p)}
+                      onMouseLeave={() => paint(palette)}
+                      onFocus={() => paint(p)}
+                      onBlur={() => paint(palette)}
+                      onClick={() => setTheme(k)}
+                    >
+                      {[p.background, p.sidebar, p.foreground, p.accent].map(
+                        (c, i) => (
+                          <span
+                            key={i}
+                            className="swatch"
+                            style={{ background: c }}
+                          />
+                        ),
+                      )}
+                      {k}
+                      {theme === k && <Check className="ml-auto" />}
+                    </Button>
+                  ))}
+                <div className="row">
+                  <label className="flex-1">
+                    Import JSON
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={async (e) => {
+                        try {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const p = parsePalette(await file.text());
+                          save("custom", p);
+                          setCustom(p);
+                          setTheme("Custom");
+                          setError("");
+                        } catch (e) {
+                          setError(String(e));
+                        }
+                      }}
+                    />
+                  </label>
+                  <Button
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        await invoke("export_theme", {
+                          text: JSON.stringify(palette, null, 2),
+                        });
+                      } catch (e) {
+                        setError(String(e));
+                      }
+                    }}
+                  >
+                    Export JSON
+                  </Button>
+                </div>
+              </div>
+            )}
+            {panel === "Settings" && tab === "Retrieval" && (
+              <div className="stack">
+                <p>
+                  Combine semantic similarity and keyword matches. Only the top
+                  passages within this character budget are included.
+                </p>
+                <label>
+                  Maximum passages · {draft.limit}
+                  <input
+                    type="range"
+                    min="1"
+                    max="20"
+                    value={draft.limit}
+                    onChange={(e) =>
+                      setDraft({ ...draft, limit: +e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Evidence characters · {draft.budget}
+                  <input
+                    type="range"
+                    min="500"
+                    max="40000"
+                    step="500"
+                    value={draft.budget}
+                    onChange={(e) =>
+                      setDraft({ ...draft, budget: +e.target.value })
+                    }
+                  />
+                </label>
+                <Button
+                  variant="default"
+                  onClick={() => {
+                    const next = {
+                      ...config,
+                      budget: draft.budget,
+                      limit: draft.limit,
+                    };
+                    save("provider", next);
+                    setConfig(next);
+                    show("");
+                  }}
+                >
+                  Save retrieval settings
+                </Button>
+              </div>
+            )}
+            {["Folders", "Choose folders"].includes(panel) && folders}
+            {panel === "Models" && (
+              <div className="stack">
+                {[...new Set([config.model, ...models])].map((m) => (
+                  <Button
+                    className="nav"
+                    key={m}
+                    onClick={() => {
+                      const next = { ...config, model: m };
+                      save("provider", next);
+                      setConfig(next);
+                      show("");
+                    }}
+                  >
+                    {m}
+                    {m === config.model && <Check />}
+                  </Button>
+                ))}
+                <Button variant="outline" onClick={() => show("Settings")}>
+                  <Settings2 />
+                  Connection settings
+                </Button>
+              </div>
+            )}
+            {panel === "Source preview" && source && (
+              <div className="stack">
+                <strong className="break-all">{source.path}</strong>
+                <span>{source.section}</span>
+                <pre className="whitespace-pre-wrap break-words">
+                  {source.body}
+                </pre>
+              </div>
+            )}
+            {panel === "Commands" && (
+              <div className="stack">
+                <input
+                  autoFocus
+                  aria-label="Search"
+                  placeholder="Search commands and conversations…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {commands
+                  .filter(([s]) =>
+                    s.toLowerCase().includes(query.toLowerCase()),
+                  )
+                  .map(([s, k, f], i) => (
+                    <Button
+                      disabled={busy || !!pending}
+                      key={i}
+                      className="nav"
+                      onClick={f}
+                    >
+                      <MessageSquare />
+                      <span className="truncate">{s}</span>
+                      {k && <kbd>Ctrl / ⌘ {k}</kbd>}
+                    </Button>
+                  ))}
+              </div>
+            )}
+            {issue}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </MotionConfig>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

@@ -8,3 +8,9 @@ target/
 src-tauri/gen/
 src-tauri/engine/
 *.spec
+test-results/
+
+src-tauri/icons/android/
+src-tauri/icons/ios/
+src-tauri/icons/Square*
+src-tauri/icons/StoreLogo.png

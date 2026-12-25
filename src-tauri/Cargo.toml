@@ -1,0 +1,17 @@
+[package]
+name = "epictetus"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+tauri-plugin-dialog = "2"
+serde_json = "1"
+
+[profile.release]
+strip = true
+codegen-units = 8
