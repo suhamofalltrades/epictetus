@@ -2,7 +2,9 @@
 
 Ask questions about folders on your computer. Epictetus searches your files locally, sends the most relevant excerpts to a model you choose and lets you inspect each source alongside the answer.
 
-**Preview software.** See [progress and platform verification](PROGRESS.md) before installing. Release targets are Debian-compatible Linux x64, Windows x64 and Apple silicon macOS. The desktop bundle includes CPython, ONNX Runtime and a quantized English MiniLM embedding model. An inference server with a chat model is required. No Epictetus account, telemetry, Node.js, Python installation or Docker is required to use a packaged build.
+[Download Epictetus v0.1.0-preview.1](https://github.com/suhamofalltrades/epictetus/releases/tag/v0.1.0-preview.1) · [SHA-256 checksums](https://github.com/suhamofalltrades/epictetus/releases/download/v0.1.0-preview.1/SHA256SUMS)
+
+**Unsigned preview.** See [progress and platform verification](PROGRESS.md) before installing. Packages are available for Debian-compatible Linux x64, Windows x64 and Apple silicon macOS. The desktop bundle includes CPython, ONNX Runtime and a quantized English MiniLM embedding model. An inference server with a chat model is required. No Epictetus account, telemetry, Node.js, Python installation or Docker is required to use a packaged build.
 
 ## First conversation
 

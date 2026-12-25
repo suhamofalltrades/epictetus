@@ -19,3 +19,9 @@ Fresh venv and temporary DB on Linux, Python 3.12. All 3 tests passed. Top resul
 
 ## Retrieval follow-up
 A repeatable challenge with 200 nearly identical files and 600 sections found 30/40 exact project IDs ranked first. Giving lexical hits priority when reciprocal rank scores tie raised this to 40/40. The Linux run took 5.44 s to index, 26 ms to rescan unchanged files, 5.2 ms per query and 113.8 MiB peak process RSS. This measures identifier lookup only. The five integration tests also passed, including the separate semantic sample.
+
+## Published preview · v0.1.0-preview.1
+
+- [Desktop CI](https://github.com/suhamofalltrades/epictetus/actions/runs/51845293813) and the [release workflow](https://github.com/suhamofalltrades/epictetus/actions/runs/51846087716) passed on commit 921fa6d. Linux amd64 DEB, Windows x64 NSIS and Apple silicon DMG builds are now verified at the packaging stage. All runners ran the clean environment, retrieval, benchmark and standalone engine checks.
+- Downloaded all three [published installers](https://github.com/suhamofalltrades/epictetus/releases/tag/v0.1.0-preview.1) and independently verified their SHA-256 checksums. The engine extracted from the published Debian package passed the fresh-profile smoke test and Chromium chat integration test.
+- Native graphical installs, keychains, native dialogs and real LLM inference remain unverified. No publisher signing or Apple notarization. CI reported action runtime deprecation warnings for the artifact actions.
