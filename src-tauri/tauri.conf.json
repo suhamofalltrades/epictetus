@@ -27,7 +27,11 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "nsis", "dmg"],
-    "resources": { "engine/": "engine/" },
+    "resources": {
+      "engine/": "engine/",
+      "../licenses/": "licenses/",
+      "../LICENSE": "LICENSE"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

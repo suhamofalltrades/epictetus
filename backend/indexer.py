@@ -1,10 +1,14 @@
+import csv
 import hashlib
 import io
 import os
 import re
 import sqlite3
+import stat
 import threading
+import zipfile
 from collections import defaultdict
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -12,28 +16,148 @@ import onnxruntime as ort
 import sqlite_vec
 from tokenizers import Tokenizer
 
-TYPES = set("pdf docx txt md markdown html htm csv py rs go java js jsx ts tsx c h cpp hpp cs rb php swift kt css scss vue svelte sql r lua dart scala ex sh bash yaml yml json toml xml ipynb".split())
-IGNORE = set("node_modules target dist build vendor __pycache__ venv site-packages coverage out bower_components __pypackages__".split())
-PRIVATE = re.compile(r"credential|secret|password|passwd|api[-_]?key|private[-_]?key|(^|[._-])(env|tokens?|id_rsa|id_ed25519)([._-]|$)", re.I)
+TYPES = {
+    "pdf",
+    "docx",
+    "txt",
+    "md",
+    "markdown",
+    "html",
+    "htm",
+    "csv",
+    "py",
+    "rs",
+    "go",
+    "java",
+    "js",
+    "jsx",
+    "ts",
+    "tsx",
+    "c",
+    "h",
+    "cpp",
+    "hpp",
+    "cs",
+    "rb",
+    "php",
+    "swift",
+    "kt",
+    "css",
+    "scss",
+    "vue",
+    "svelte",
+    "sql",
+    "r",
+    "lua",
+    "dart",
+    "scala",
+    "ex",
+    "sh",
+    "bash",
+    "yaml",
+    "yml",
+    "json",
+    "toml",
+    "xml",
+    "ipynb",
+}
+IGNORE = {
+    "node_modules",
+    "virtualenv",
+    "envs",
+    "target",
+    "dist",
+    "build",
+    "vendor",
+    "__pycache__",
+    "venv",
+    "site-packages",
+    "coverage",
+    "out",
+    "bower_components",
+    "__pypackages__",
+}
+PRIVATE = re.compile(
+    r"credential|secret|keychain|service[-_]?account|oauth|password|passwd|api[-_]?key|private[-_]?key|(^|[._-])(env|tokens?|id_rsa|id_ed25519)([._-]|$)",
+    re.IGNORECASE,
+)
 
 
 def allowed(path):
+    try:
+        return visible(path)
+    except OSError:
+        return False
+
+
+def visible(path):
     name = path.name.lower()
-    return (not name.startswith('.') and name not in IGNORE and not PRIVATE.search(name)
-            and not path.is_symlink() and not path.is_junction()
-            and not getattr(path.lstat(), 'st_file_attributes', 0) & 0x406)
+    return (
+        not name.startswith(".")
+        and name not in IGNORE
+        and not PRIVATE.search(name)
+        and not path.is_symlink()
+        and not path.is_junction()
+        and not getattr(path.lstat(), "st_file_attributes", 0) & 0x406
+    )
+
+
+def read_document(path):
+    # Open every component relative to its parent fd so a concurrent symlink
+    # replacement cannot redirect the read on POSIX.
+    if os.name == "posix":
+        fd = os.open(path.anchor, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            for name in path.parts[1:-1]:
+                child = os.open(
+                    name, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=fd
+                )
+                os.close(fd)
+                fd = child
+            stream = os.fdopen(
+                os.open(
+                    path.name, os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY, dir_fd=fd
+                ),
+                "rb",
+            )
+        finally:
+            os.close(fd)
+    else:
+        stream = path.open("rb")
+    with stream:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or not os.path.samestat(info, path.lstat())
+            or path.resolve(strict=True) != path
+        ):
+            raise ValueError("Linked or changed path")
+        if info.st_size > 16 * 1024**2:
+            raise ValueError("Over 16 MiB")
+        data = stream.read(info.st_size + 1)
+        if len(data) != info.st_size:
+            raise ValueError("File changed while reading")
+        return data
 
 
 def sections(data, ext):
     if ext == "pdf":
         from pypdf import PdfReader
+
         for i, page in enumerate(PdfReader(io.BytesIO(data)).pages):
-            yield f"Page {i+1}", page.extract_text() or ""
+            yield f"Page {i + 1}", page.extract_text() or ""
         return
     if ext == "docx":
         from docx import Document
+
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if sum(i.file_size for i in archive.infolist()) > 64 * 1024**2:
+                raise ValueError("Expanded DOCX exceeds 64 MiB")
         doc = Document(io.BytesIO(data))
-        body = "\n".join(("# " if p.style and p.style.name.startswith("Heading") else "") + p.text for p in doc.paragraphs)
+        body = "\n".join(
+            ("# " if p.style and p.style.name.startswith("Heading") else "") + p.text
+            for p in doc.paragraphs
+        )
         for table in doc.tables:
             for row in table.rows:
                 body += "\n" + " | ".join(c.text for c in row.cells)
@@ -41,8 +165,25 @@ def sections(data, ext):
         if b"\0" in data:
             return
         body = data.decode("utf-8-sig")
+        if "-----BEGIN " in body and "PRIVATE KEY-----" in body:
+            return
+        if ext == "csv":
+            rows = csv.reader(io.StringIO(body))
+            columns = " | ".join(next(rows, []))
+            group = []
+            start = 2
+            for n, row in enumerate(rows, 2):
+                group.append(" | ".join(row))
+                if len(group) == 12:
+                    yield f"Rows {start}–{n}", "\n".join([columns, *group])
+                    group = []
+                    start = n + 1
+            if group or start == 2:
+                yield f"Row {start}", "\n".join([columns, *group])
+            return
         if ext in ("html", "htm"):
             from bs4 import BeautifulSoup
+
             soup = BeautifulSoup(body, "html.parser")
             for tag in soup.find_all(re.compile("^h[1-6]$")):
                 tag.insert(0, "# ")
@@ -50,7 +191,10 @@ def sections(data, ext):
             body = soup.get_text("\n", strip=True)
     heading, lines = "", []
     for line in body.splitlines():
-        if re.match(r"^(#{1,6} |(?:export |async )*(?:class|function|def|fn|struct|interface) )", line):
+        if re.match(
+            r"^(#{1,6} |(?:export |async )*(?:class|function|def|fn|struct|interface) )",
+            line,
+        ):
             if lines:
                 yield heading, "\n".join(lines)
             heading, lines = line[:100], []
@@ -73,7 +217,7 @@ class Index:
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self.options = options
         self.model = str(model / "model_quantized.onnx")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, digest TEXT);
@@ -95,11 +239,23 @@ class Index:
     def embed(self, text):
         with self.lock:
             if self.session is None:
-                self.session = ort.InferenceSession(self.model, self.options, providers=["CPUExecutionProvider"])
-            ids = np.array([self.tokenizer.encode(text[:4096]).ids[:256]], dtype=np.int64)
-            feeds = dict(input_ids=ids, attention_mask=np.ones_like(ids), token_type_ids=np.zeros_like(ids))
-            vector = self.session.run(None, {x.name: feeds[x.name] for x in self.session.get_inputs()})[0][0].mean(axis=0)
-            return (vector / max(np.linalg.norm(vector), 1e-9)).astype("float32").tobytes()
+                self.session = ort.InferenceSession(
+                    self.model, self.options, providers=["CPUExecutionProvider"]
+                )
+            ids = np.array(
+                [self.tokenizer.encode(text[:4096]).ids[:256]], dtype=np.int64
+            )
+            feeds = {
+                "input_ids": ids,
+                "attention_mask": np.ones_like(ids),
+                "token_type_ids": np.zeros_like(ids),
+            }
+            vector = self.session.run(
+                None, {x.name: feeds[x.name] for x in self.session.get_inputs()}
+            )[0][0].mean(axis=0)
+            return (
+                (vector / max(np.linalg.norm(vector), 1e-9)).astype("float32").tobytes()
+            )
 
     def chunks(self, data, ext):
         for title, body in sections(data, ext):
@@ -107,20 +263,27 @@ class Index:
             block = ""
             for para in re.split(r"\n\s*\n", body):
                 for start in range(0, len(para), 8192):
-                    part = para[start:start+8192].strip()
+                    part = para[start : start + 8192].strip()
                     if not part:
                         continue
                     candidate = (block + "\n\n" + part).strip()
-                    if len(self.tokenizer.encode(candidate).ids) <= 244 and len(candidate) <= 1500:
+                    if (
+                        len(self.tokenizer.encode(candidate).ids) <= 244
+                        and len(candidate) <= 1500
+                    ):
                         block = candidate
                         continue
                     if block:
                         yield title, block
-                    while len(part) > 1500 or len(self.tokenizer.encode(part).ids) > 244:
-                        offsets = self.tokenizer.encode(part, add_special_tokens=False).offsets
-                        end = min(1500, offsets[239][1] if len(offsets)>239 else 1500)
-                        cut = part.rfind("\n", end//2, end)
-                        end = cut+1 if cut >= 0 else end
+                    while (
+                        len(part) > 1500 or len(self.tokenizer.encode(part).ids) > 244
+                    ):
+                        offsets = self.tokenizer.encode(
+                            part, add_special_tokens=False
+                        ).offsets
+                        end = min(1500, offsets[239][1] if len(offsets) > 239 else 1500)
+                        cut = part.rfind("\n", end // 2, end)
+                        end = cut + 1 if cut >= 0 else end
                         yield title, part[:end]
                         part = part[end:]
                     block = part
@@ -136,21 +299,31 @@ class Index:
         db.execute("DELETE FROM files WHERE path=?", (path,))
 
     def sync(self, roots, progress=lambda *args: None, stop=lambda: False):
-        db = self.connect()
+        with closing(self.connect()) as db:
+            return self._sync(db, roots, progress, stop)
+
+    def _sync(self, db, roots, progress, stop):
         old = dict(db.execute("SELECT * FROM files"))
         paths, errors = set(), []
         for root in roots:
             base = Path(root)
-            if not base.is_dir() or base.is_symlink() or base.is_junction():
+            if (
+                not base.is_absolute()
+                or not base.is_dir()
+                or not allowed(base)
+                or base.resolve() != base
+            ):
                 errors.append(f"Unavailable folder: {base}")
                 continue
-            for folder, dirs, names in os.walk(base, onerror=lambda e: errors.append(str(e))):
+            for folder, dirs, names in os.walk(
+                base, onerror=lambda e: errors.append(str(e))
+            ):
                 if stop():
                     return
                 directory = Path(folder)
-                dirs[:] = [d for d in dirs if allowed(directory/d)]
+                dirs[:] = [d for d in dirs if allowed(directory / d)]
                 for name in names:
-                    p = directory/name
+                    p = directory / name
                     if p.suffix[1:].lower() in TYPES and allowed(p) and p.is_file():
                         paths.add(str(p))
         with db:
@@ -164,10 +337,7 @@ class Index:
             try:
                 if p.resolve(strict=True) != p.absolute() or not allowed(p):
                     raise ValueError("Linked path")
-                with p.open("rb") as f:
-                    data = f.read(16*1024**2+1)
-                if len(data) > 16*1024**2:
-                    raise ValueError("Over 16 MiB")
+                data = read_document(p)
                 digest = hashlib.sha256(data).hexdigest()
                 if old.get(path) == digest:
                     continue
@@ -181,33 +351,60 @@ class Index:
                     if rows:
                         db.execute("INSERT INTO files VALUES (?,?)", (path, digest))
                     for title, body, vector in rows:
-                        i = db.execute("INSERT INTO chunks(path,section,body) VALUES (?,?,?)", (path,title,body)).lastrowid
-                        db.execute("INSERT INTO keywords(rowid,body) VALUES (?,?)", (i, p.name+" "+title+" "+body))
-                        db.execute("INSERT INTO vectors(rowid,embedding) VALUES (?,?)", (i,vector))
+                        i = db.execute(
+                            "INSERT INTO chunks(path,section,body) VALUES (?,?,?)",
+                            (path, title, body),
+                        ).lastrowid
+                        db.execute(
+                            "INSERT INTO keywords(rowid,body) VALUES (?,?)",
+                            (i, p.name + " " + title + " " + body),
+                        )
+                        db.execute(
+                            "INSERT INTO vectors(rowid,embedding) VALUES (?,?)",
+                            (i, vector),
+                        )
             except Exception as exc:
                 with db:
-                    self.remove(db,path)
+                    self.remove(db, path)
                 errors.append(f"{p.name}: {exc}")
-        return {"count": db.execute("SELECT count(*) FROM files").fetchone()[0], "errors": errors[:10]}
+        return {
+            "count": db.execute("SELECT count(*) FROM files").fetchone()[0],
+            "errors": errors[:10],
+        }
 
     def search(self, query, limit=5, budget=6000):
         db = self.connect()
         scores = defaultdict(float)
-        terms = " OR ".join('"'+t+'"' for t in re.findall(r"\w+",query)[:40])
+        terms = " OR ".join('"' + t + '"' for t in re.findall(r"\w+", query)[:40])
+        if not db.execute("SELECT 1 FROM files LIMIT 1").fetchone():
+            db.close()
+            return []
         vec = self.embed(query)
         db.execute("BEGIN")
-        ranks = [db.execute("SELECT rowid FROM vectors WHERE embedding MATCH ? AND k=40 ORDER BY distance", (vec,))]
+        ranks = [
+            db.execute(
+                "SELECT rowid FROM vectors WHERE embedding MATCH ? AND k=40 ORDER BY distance",
+                (vec,),
+            )
+        ]
         if terms:
-            ranks.append(db.execute("SELECT rowid FROM keywords WHERE keywords MATCH ? ORDER BY rank LIMIT 40", (terms,)))
+            ranks.append(
+                db.execute(
+                    "SELECT rowid FROM keywords WHERE keywords MATCH ? ORDER BY rank LIMIT 40",
+                    (terms,),
+                )
+            )
         for ranking in ranks:
-            for rank,(i,) in enumerate(ranking,1):
-                scores[i] += 1/(60+rank)
+            for rank, (i,) in enumerate(ranking, 1):
+                scores[i] += 1 / (60 + rank)
         result = []
-        for i in sorted(scores,key=scores.get,reverse=True)[:limit]:
-            path, section, body = db.execute("SELECT path,section,body FROM chunks WHERE id=?", (i,)).fetchone()
+        for i in sorted(scores, key=scores.get, reverse=True)[:limit]:
+            path, section, body = db.execute(
+                "SELECT path,section,body FROM chunks WHERE id=?", (i,)
+            ).fetchone()
             if budget <= 0:
                 break
-            result.append(dict(path=path,section=section,body=body[:budget]))
+            result.append({"path": path, "section": section, "body": body[:budget]})
             budget -= len(body)
         db.close()
         return result

@@ -60,6 +60,7 @@ test("first launch, real index, loopback chat and citation preview", async ({
       };
     }, dir);
     await page.goto("http://127.0.0.1:1420");
+    await page.screenshot({ path: test.info().outputPath("welcome.png") });
     await page
       .getByLabel("Base URL")
       .fill("http://127.0.0.1:" + (server.address() as any).port);
@@ -72,8 +73,9 @@ test("first launch, real index, loopback chat and citation preview", async ({
       .getByRole("dialog")
       .getByText("Add folders", { exact: true })
       .click();
-    await expect(page.getByText("1 indexed files")).toBeVisible();
+    await expect(page.getByText("1 indexed file")).toBeVisible();
     await page.getByText("Start chatting").click();
+    await page.screenshot({ path: test.info().outputPath("library.png") });
     await page
       .getByLabel("Message", { exact: true })
       .fill("When does the train arrive?");
@@ -90,6 +92,15 @@ test("first launch, real index, loopback chat and citation preview", async ({
     await page.getByText("Nord").click();
     await page.keyboard.press("Escape");
     expect(await page.evaluate(() => localStorage.theme)).toEqual('"Nord"');
+    await page.setViewportSize({ width: 500, height: 600 });
+    await expect(page.getByLabel("Open sidebar")).toBeVisible();
+    await expect(page.locator(".prose strong")).toHaveText("noon");
+    await page.screenshot({ path: test.info().outputPath("narrow.png") });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBeTruthy();
     expect(errors).toEqual([]);
   } finally {
     engine.kill();

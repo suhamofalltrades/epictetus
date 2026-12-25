@@ -42,6 +42,7 @@ import type { Source } from "./Answer";
 import { themes, paint, parsePalette } from "./theme";
 import "./style.css";
 const Answer = lazy(() => import("./Answer"));
+const shortcut = navigator.platform.includes("Mac") ? "⌘" : "Ctrl";
 const defaults = {
   provider: "Ollama",
   url: "http://127.0.0.1:11434",
@@ -116,6 +117,7 @@ function App() {
     [key, setKey] = useState(""),
     [forget, setForget] = useState(false);
   const [roots, setRoots] = useState<string[]>(() => load("roots", []));
+  const [modelUrl, setModelUrl] = useState("");
   const [models, setModels] = useState<string[]>([]),
     [online, setOnline] = useState(false);
   const [status, setStatus] = useState<Status>({}),
@@ -185,6 +187,7 @@ function App() {
             break;
           case "models":
             setPending("");
+            setModelUrl(state.draft.url);
             setModels(data);
             setOnline(true);
             setDraft((d) => ({ ...d, model: d.model || data[0] || "" }));
@@ -201,6 +204,7 @@ function App() {
             updateLast((m) => ({ ...m, sources: data }));
             break;
           case "token":
+            setModelUrl(state.config.url);
             setOnline(true);
             updateLast((m) => ({ ...m, content: m.content + data }));
             break;
@@ -226,6 +230,11 @@ function App() {
       .catch(() =>
         setError("Desktop engine unavailable. Launch Epictetus through Tauri."),
       );
+    const narrow = matchMedia("(max-width:819px)");
+    function resize() {
+      setCollapsed(narrow.matches);
+    }
+    narrow.addEventListener("change", resize);
     const timer = setInterval(() => {
       const s = current.current;
       if (s.roots.length && !s.busy && !s.scanning && !s.panel) scan(s.roots);
@@ -233,6 +242,7 @@ function App() {
     return () => {
       active = false;
       off.then((f) => f());
+      narrow.removeEventListener("change", resize);
       clearInterval(timer);
     };
   }, []);
@@ -253,7 +263,7 @@ function App() {
   useEffect(() => {
     paint(palette);
     save("theme", theme);
-  }, [theme, custom]);
+  }, [theme, custom, panel, tab]);
   function show(name: string) {
     setError("");
     setQuery("");
@@ -416,7 +426,7 @@ function App() {
         ) : (
           <>
             <Check />
-            {status.count} indexed files
+            {status.count} indexed {status.count === 1 ? "file" : "files"}
             <Icon action={() => scan(roots)} title="Refresh index">
               <RefreshCw />
             </Icon>
@@ -526,9 +536,8 @@ function App() {
             onChange={(e) => setDraft({ ...draft, model: e.target.value })}
           />
           <datalist id="models">
-            {models.map((m) => (
-              <option key={m}>{m}</option>
-            ))}
+            {modelUrl === draft.url &&
+              models.map((m) => <option key={m}>{m}</option>)}
           </datalist>
         </label>
         <Button variant="outline" onClick={() => submit("models")}>
@@ -540,7 +549,7 @@ function App() {
           Test & discover
         </Button>
       </div>
-      {online && (
+      {online && modelUrl === draft.url && (
         <small className="row accent">
           <Check />
           Connected · {models.length} models available
@@ -584,11 +593,11 @@ function App() {
               onClick={fresh}
             >
               <Plus />
-              New chat<kbd>⌘ N</kbd>
+              New chat<kbd>{shortcut} N</kbd>
             </Button>
             <Button className="nav" onClick={() => show("Commands")}>
               <Search />
-              Search chats<kbd>⌘ K</kbd>
+              Search chats<kbd>{shortcut} K</kbd>
             </Button>
             <Button
               className="nav"
@@ -639,7 +648,7 @@ function App() {
               ) : (
                 <>
                   <Layers3 />
-                  {status.count} files indexed{" "}
+                  {status.count} {status.count === 1 ? "file" : "files"} indexed{" "}
                   {status.errors?.length ? "· Review" : ""}
                 </>
               )}
@@ -650,7 +659,7 @@ function App() {
               onClick={() => show("Settings")}
             >
               <Settings2 />
-              Settings<kbd>⌘ ,</kbd>
+              Settings<kbd>{shortcut} ,</kbd>
             </Button>
           </motion.aside>
         )}
@@ -662,7 +671,21 @@ function App() {
               </Icon>
             )}
             <Button disabled={busy || !!pending} onClick={() => show("Models")}>
-              <span className={online ? "dot online" : "dot"} />
+              <span
+                title={
+                  online && modelUrl === config.url
+                    ? "Connected"
+                    : "Connection unverified"
+                }
+                aria-label={
+                  online && modelUrl === config.url
+                    ? "Connected"
+                    : "Connection unverified"
+                }
+                className={
+                  online && modelUrl === config.url ? "dot online" : "dot"
+                }
+              />
               <span className="truncate">{config.model || "Choose model"}</span>
               <ChevronDown />
             </Button>
@@ -905,6 +928,8 @@ function App() {
                         try {
                           const file = e.target.files?.[0];
                           if (!file) return;
+                          if (file.size > 65536)
+                            throw Error("Choose a theme under 64 KB.");
                           const p = parsePalette(await file.text());
                           save("custom", p);
                           setCustom(p);
@@ -984,7 +1009,12 @@ function App() {
             {["Folders", "Choose folders"].includes(panel) && folders}
             {panel === "Models" && (
               <div className="stack">
-                {[...new Set([config.model, ...models])].map((m) => (
+                {[
+                  ...new Set([
+                    config.model,
+                    ...(modelUrl === config.url ? models : []),
+                  ]),
+                ].map((m) => (
                   <Button
                     className="nav"
                     key={m}
