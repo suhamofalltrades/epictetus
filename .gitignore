@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+backend/model/
+node_modules/
+dist/
+build/
+target/
+src-tauri/gen/
+src-tauri/engine/
+*.spec
