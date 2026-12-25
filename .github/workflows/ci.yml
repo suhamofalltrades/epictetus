@@ -47,6 +47,7 @@ jobs:
           uv pip install -r requirements.txt
           uv run --no-project python fetch_model.py
           uv run --no-project python check.py
+          uv run --no-project python benchmark.py
           uv run --no-project python freeze.py
           uv run --no-project python smoke.py
           npm ci

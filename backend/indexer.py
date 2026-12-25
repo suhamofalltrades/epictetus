@@ -388,11 +388,14 @@ class Index:
             )
         ]
         if terms:
-            ranks.append(
+            # Stable sorting preserves insertion order on exact RRF ties.
+            # Prefer the lexical hit, especially for opaque identifiers.
+            ranks.insert(
+                0,
                 db.execute(
                     "SELECT rowid FROM keywords WHERE keywords MATCH ? ORDER BY rank LIMIT 40",
                     (terms,),
-                )
+                ),
             )
         for ranking in ranks:
             for rank, (i,) in enumerate(ranking, 1):
