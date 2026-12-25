@@ -1,0 +1,70 @@
+name: Desktop CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            bundle: deb
+            pattern: deb/*.deb
+          - os: windows-latest
+            bundle: nsis
+            pattern: nsis/*.exe
+          - os: macos-15
+            bundle: dmg
+            pattern: dmg/*.dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: astral-sh/setup-uv@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - name: Build from clean dependencies
+        shell: bash
+        run: |
+          uv python install 3.12
+          uv venv --managed-python --python 3.12
+          uv pip install -r requirements.txt
+          uv run --no-project python fetch_model.py
+          uv run --no-project python check.py
+          uv run --no-project python freeze.py
+          uv run --no-project python smoke.py
+          npm ci
+          npm run build
+      - name: Verify chat in Chromium
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - name: Package native installer
+        run: npm run tauri -- build --ci --bundles ${{ matrix.bundle }}
+      - name: Check extracted Debian package
+        if: runner.os == 'Linux'
+        run: |
+          dpkg-deb -x src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/unpacked"
+          uv run --no-project python smoke.py "$(find "$RUNNER_TEMP/unpacked" -type f -path '*/engine/engine' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Epictetus-${{ matrix.bundle }}
+          path: src-tauri/target/release/bundle/${{ matrix.pattern }}
+          if-no-files-found: error
