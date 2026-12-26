@@ -36,3 +36,5 @@ The first native ARM64 container run exposed a 32-bit ELF library inside sqlite-
 
 ## 0.2 verification
 [Native container CI](https://github.com/suhamofalltrades/epictetus/actions/runs/51890816673) passed on Linux ARM64 and amd64 after the wheel correction. Both containers enforced an unprivileged UID and read-only library, rejected invalid tokens and foreign origins, and returned a streamed response from a fixture using indexed evidence. The Compose service also passed a local health check and the same access-control tests. An isolated Linux GNOME Secret Service session verified storage, lookup and deletion of a synthetic key through the frozen desktop process. Windows Credential Manager and Apple Keychain still need end-user verification.
+
+The Linux ARM64 desktop build and extracted-engine smoke also passed after the wheel upgrade. Local native preflight used the prior Linux host with the updated engine in a temporary WebKitGTK/Xvfb profile. It discovered a real local model, selected a synthetic library through the GTK picker and indexed its document. Software rendering was required in the virtual display.
