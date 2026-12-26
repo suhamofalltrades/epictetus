@@ -54,6 +54,24 @@ test("self-hosted onboarding, indexing, citations and locking", async ({
     await page.getByRole("button", { name: "[1]", exact: true }).click();
     await expect(page.getByText("The train arrives at noon.")).toBeVisible();
     await page.keyboard.press("Escape");
+    await page.getByLabel("Open sidebar").click();
+    await page.getByText("Search library", { exact: true }).click();
+    await page.getByLabel("Search passages").fill("train");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await page.locator(".passage summary").first().click();
+    await expect(page.locator(".passage p").first()).toContainText(
+      "arrives at noon",
+    );
+    await page.keyboard.press("Escape");
+    await page.getByText("Search chats").click();
+    await page
+      .getByPlaceholder("Search commands and conversations…")
+      .fill("noon");
+    await expect(page.getByRole("dialog")).toContainText(
+      "When does the train arrive?",
+    );
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Collapse sidebar").click();
     await page.getByLabel("Lock library").click();
     await expect(page.getByLabel("Access token")).toBeVisible();
     expect(

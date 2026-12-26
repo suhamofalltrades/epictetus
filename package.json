@@ -1,7 +1,7 @@
 {
   "name": "epictetus",
   "version": "0.2.0",
-  "description": "",
+  "description": "Local-first document search and chat for desktop and self-hosted servers",
   "scripts": {
     "test": "tsc --noEmit",
     "build": "tsc && vite build",
@@ -48,5 +48,9 @@
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "prettier": "^3.10.3"
-  }
+  },
+  "overrides": {
+    "katex": "$katex"
+  },
+  "private": true
 }

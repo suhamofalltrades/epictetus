@@ -78,7 +78,7 @@ IGNORE = {
     "__pypackages__",
 }
 PRIVATE = re.compile(
-    r"credential|secret|keychain|service[-_]?account|oauth|password|passwd|api[-_]?key|private[-_]?key|(^|[._-])(env|tokens?|id_rsa|id_ed25519)([._-]|$)",
+    r"credential|secret|keychain|service[-_]?account|oauth|password|passwd|api[-_]?key|private[-_]?key|(^|[._-])(env|tokens?|id_rsa|id_ed25519|id_ecdsa|kubeconfig|auth|bearer|wallet|keystore)([._-]|$)",
     re.IGNORECASE,
 )
 
@@ -127,7 +127,8 @@ def read_document(path):
     with stream:
         info = os.fstat(stream.fileno())
         if (
-            not stat.S_ISREG(info.st_mode)
+            info.st_nlink != 1
+            or not stat.S_ISREG(info.st_mode)
             or not os.path.samestat(info, path.lstat())
             or path.resolve(strict=True) != path
         ):

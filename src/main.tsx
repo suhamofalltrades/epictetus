@@ -220,6 +220,7 @@ function App({ server }: { server?: ServerConfig }) {
     [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState(window.innerWidth < 820);
   const [panel, setPanel] = useState(config.model ? "" : "Connect a model");
+  const [matches, setMatches] = useState<Source[]>();
   const [source, setSource] = useState<Source>(),
     [tab, setTab] = useState("Connection");
   const [theme, setTheme] = useState(() => load("theme", "Neutral"));
@@ -303,6 +304,10 @@ function App({ server }: { server?: ServerConfig }) {
           setPending("");
           setPanel(state.config.model || hosted ? "" : "Choose folders");
           break;
+        case "matches":
+          setPending("");
+          setMatches(data);
+          break;
         case "sources":
           updateLast((m) => ({ ...m, sources: data }));
           break;
@@ -372,6 +377,7 @@ function App({ server }: { server?: ServerConfig }) {
   function show(name: string) {
     setError("");
     setQuery("");
+    setMatches(undefined);
     setDraft(config);
     setKey("");
     setForget(false);
@@ -464,7 +470,7 @@ function App({ server }: { server?: ServerConfig }) {
     setPending(op);
     send(op, { config: { ...draft, key, forget } });
   }
-  const commands: [string, string, () => void][] = [
+  const commands: [string, string, () => void, Chat?][] = [
     ["New conversation", "N", fresh],
     [
       "Toggle sidebar",
@@ -475,6 +481,7 @@ function App({ server }: { server?: ServerConfig }) {
       },
     ],
     ["Settings", ",", () => show("Settings")],
+    ["Search library", "", () => show("Search library")],
     ["Manage folders", "", () => show("Folders")],
     [
       "Refresh index",
@@ -486,10 +493,11 @@ function App({ server }: { server?: ServerConfig }) {
     ],
     ...chats.map(
       (c) =>
-        [c.messages[0].content, "", () => choose(c.id)] as [
+        [c.messages[0].content, "", () => choose(c.id), c] as [
           string,
           string,
           () => void,
+          Chat,
         ],
     ),
   ];
@@ -749,6 +757,14 @@ function App({ server }: { server?: ServerConfig }) {
             >
               <FolderOpen />
               Folders<span className="ml-auto muted">{roots.length}</span>
+            </Button>
+            <Button
+              className="nav"
+              disabled={busy || !!pending}
+              onClick={() => show("Search library")}
+            >
+              <BookOpen />
+              Search library
             </Button>
             <h4>Conversations</h4>
             <div className="history">
@@ -1246,6 +1262,63 @@ function App({ server }: { server?: ServerConfig }) {
                 </Button>
               </div>
             )}
+            {panel === "Search library" && (
+              <form
+                className="stack"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!query.trim() || pending || scanning || busy) return;
+                  setPending("search");
+                  setMatches(undefined);
+                  setError("");
+                  send("search", { q: query.trim(), config });
+                }}
+              >
+                <p className="muted small">
+                  Search indexed passages without contacting the chat model.
+                </p>
+                <div className="row">
+                  <input
+                    autoFocus
+                    aria-label="Search passages"
+                    placeholder="Type a phrase or question"
+                    disabled={!!pending}
+                    value={query}
+                    maxLength={32000}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setMatches(undefined);
+                    }}
+                  />
+                  <Button
+                    variant="default"
+                    disabled={busy || !!pending || scanning || !query.trim()}
+                  >
+                    {pending ? "Searching…" : "Search"}
+                  </Button>
+                </div>
+                {scanning && <p role="status">Indexing files…</p>}
+                {matches && (
+                  <p role="status" className="small muted">
+                    {matches.length
+                      ? matches.length +
+                        " matching passage" +
+                        (matches.length === 1 ? "" : "s")
+                      : "No matching passages. Try a different phrase."}
+                  </p>
+                )}
+                {matches?.map((item, i) => (
+                  <details className="passage" key={i}>
+                    <summary>
+                      <strong>{item.path.split(/[\\/]/).pop()}</strong> ·{" "}
+                      {item.section}
+                    </summary>
+                    <div className="small muted my-2">{item.path}</div>
+                    <p className="whitespace-pre-wrap">{item.body}</p>
+                  </details>
+                ))}
+              </form>
+            )}
             {panel === "Source preview" && source && (
               <div className="stack">
                 <strong className="break-all">{source.path}</strong>
@@ -1287,8 +1360,12 @@ function App({ server }: { server?: ServerConfig }) {
                   onChange={(e) => setQuery(e.target.value)}
                 />
                 {commands
-                  .filter(([s]) =>
-                    s.toLowerCase().includes(query.toLowerCase()),
+                  .filter(
+                    ([s, , , chat]) =>
+                      s.toLowerCase().includes(query.toLowerCase()) ||
+                      chat?.messages.some((m) =>
+                        m.content.toLowerCase().includes(query.toLowerCase()),
+                      ),
                   )
                   .map(([s, k, f], i) => (
                     <Button

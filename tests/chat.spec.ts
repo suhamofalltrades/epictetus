@@ -20,7 +20,9 @@ test("first launch, real index, loopback chat and citation preview", async ({
     else {
       req.on("data", (chunk) => (body += chunk));
       req.on("end", () =>
-        res.end('{"message":{"content":"At **noon** [1]."}}\n{"done":true}\n'),
+        res.end(
+          '{"message":{"content":"At **noon** [1]. $x^2$"}}\n{"done":true}\n',
+        ),
       );
     }
   });
@@ -84,6 +86,7 @@ test("first launch, real index, loopback chat and citation preview", async ({
     await expect(
       page.getByText("The train arrives at noon.", { exact: false }),
     ).toBeVisible();
+    await expect(page.locator(".prose .katex")).toHaveCount(1);
     expect(body).toContain("train arrives at noon");
     expect(body).not.toContain(dir);
     await page.keyboard.press("Escape");

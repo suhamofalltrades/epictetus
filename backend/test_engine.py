@@ -28,6 +28,8 @@ class Library(unittest.TestCase):
                 "credentials.json",
                 "prod.env.txt",
                 "passwords.csv",
+                "wallet.json",
+                "auth.toml",
             ):
                 (root / name).write_text("sensitive")
             (root / "node_modules").mkdir()
@@ -95,6 +97,34 @@ class Stream(unittest.IsolatedAsyncioTestCase):
                 }
                 self.assertEqual([x async for x in provider(c)], [["test"]])
                 self.assertEqual([x async for x in provider(c, [])], ["OK"])
+
+    async def test_offline_search(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            (root / "note.txt").write_text("The railway museum opens in June.")
+            e = Engine(root / "db")
+            with patch("engine.provider") as network, patch("engine.emit") as out:
+                await e.handle(dict(op="scan", roots=[root]))
+                await e.handle(
+                    dict(
+                        op="search",
+                        q="railway museum",
+                        config=dict(limit=3, budget=300),
+                    )
+                )
+                network.assert_not_called()
+                self.assertEqual(out.call_args.args[0], "matches")
+                self.assertIn("June", out.call_args.args[1][0]["body"])
+
+    async def test_provider_limits(self):
+        import httpx
+        from engine import bounded_chunks, headers
+
+        with self.assertRaises(ValueError):
+            headers(dict(url="http://example.org", useKey=True, key="example"))
+        with self.assertRaises(ValueError):
+            async for _ in bounded_chunks(httpx.Response(200, content=b"1234"), 3):
+                pass
 
     async def test_cancel(self):
         with tempfile.TemporaryDirectory() as d:

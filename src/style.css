@@ -573,3 +573,13 @@ input::placeholder {
   color: var(--muted);
   line-height: 1.5;
 }
+.passage {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.passage summary {
+  cursor: pointer;
+  color: var(--accent);
+}

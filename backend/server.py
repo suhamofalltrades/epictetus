@@ -34,6 +34,7 @@ def command(raw, config):
     """Construct a new request, ignoring client paths, keys and provider fields."""
     if not isinstance(raw, dict) or raw.get("op") not in (
         "models",
+        "search",
         "ask",
         "stop",
         "scan",
@@ -54,7 +55,7 @@ def command(raw, config):
         budget=int(client.get("budget", 6000)),
     )
     result = dict(op=op, config=safe)
-    if op == "ask":
+    if op in ("ask", "search"):
         q = raw.get("q")
         history = raw.get("history", [])
         if (
@@ -84,6 +85,9 @@ async def security_headers(request, response):
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
+            "X-Frame-Options": "DENY",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+            "Cross-Origin-Resource-Policy": "same-origin",
         }
     )
 
@@ -135,10 +139,17 @@ def create_app(data, documents, dist, config):
     app.cleanup_ctx.append(lifecycle)
 
     async def session(request):
-        origin = urlsplit(request.headers.get("Origin", ""))
+        try:
+            origin = urlsplit(request.headers.get("Origin", ""))
+        except ValueError:
+            raise web.HTTPForbidden() from None
         if origin.scheme not in ("http", "https") or origin.netloc != request.host:
             raise web.HTTPForbidden()
-        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=256 * 1024)
+        if len(peers) >= 8:
+            raise web.HTTPServiceUnavailable()
+        ws = web.WebSocketResponse(
+            compress=False, heartbeat=30, max_msg_size=256 * 1024
+        )
         await ws.prepare(request)
         try:
             auth = await ws.receive(timeout=10)
@@ -148,6 +159,8 @@ def create_app(data, documents, dist, config):
                 return await close(ws, 4001)
         except TimeoutError:
             return await close(ws, 4001)
+        if len(peers) >= 8:
+            return await close(ws, 1013)
         queue = asyncio.Queue()
         peers.add(queue)
         client = Engine(
@@ -188,7 +201,7 @@ def create_app(data, documents, dist, config):
                     else:
                         client.ready = library.ready
                         task = asyncio.create_task(client.handle(msg))
-                except (TypeError, ValueError, OverflowError):
+                except (TypeError, ValueError, OverflowError, RecursionError):
                     client.emit(
                         "error",
                         dict(

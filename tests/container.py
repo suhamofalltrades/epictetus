@@ -35,6 +35,8 @@ async def main():
     async with aiohttp.ClientSession() as http:
         async with http.get(url) as home:
             assert home.status == 200 and "Content-Security-Policy" in home.headers
+            assert home.headers["X-Frame-Options"] == "DENY"
+            assert home.headers["Cross-Origin-Resource-Policy"] == "same-origin"
             assert 'id="root"' in await home.text()
         async with http.get(url + "/documents/notes.md") as document:
             assert document.status == 404
@@ -61,6 +63,11 @@ async def main():
                 "key": "unauthorized",
                 "useKey": True,
             }
+            await ws.send_json(
+                {"op": "search", "q": "north courtyard", "config": config}
+            )
+            hit = await ws.receive_json()
+            assert hit["event"] == "matches" and "courtyard" in hit["data"][0]["body"]
             await ws.send_json({"op": "models", "config": config})
             assert (await ws.receive_json())["data"] == ["test"]
             await ws.send_json(

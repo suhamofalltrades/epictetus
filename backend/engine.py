@@ -26,7 +26,7 @@ def endpoint(config):
         parts.scheme not in ("http", "https")
         or not parts.hostname
         or "\\" in url
-        or any(ch.isspace() for ch in url)
+        or any(ch.isspace() or not ch.isprintable() for ch in url)
         or parts.username is not None
         or parts.query
         or parts.fragment
@@ -40,6 +40,13 @@ def endpoint(config):
 def headers(config):
     url = endpoint(config)
     if config.get("useKey"):
+        parts = urlsplit(url)
+        if parts.scheme == "http" and parts.hostname not in (
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        ):
+            raise ValueError("API keys require HTTPS or a loopback endpoint.")
         secret = config.get("key") or keyring.get_password("Epictetus", url)
         if not secret:
             raise ValueError("No saved key for this URL. Enter an API key in Settings.")
@@ -70,39 +77,75 @@ def prompt(q, history, sources):
     ]
 
 
+async def bounded_chunks(response, limit):
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        raise ValueError("Provider must honor Accept-Encoding: identity.")
+    total = 0
+    async for chunk in response.aiter_bytes():
+        total += len(chunk)
+        if total > limit:
+            raise ValueError("Provider response exceeded the size limit.")
+        yield chunk
+
+
+async def stream_lines(response):
+    pending = b""
+    async for chunk in bounded_chunks(response, 8 * 1024**2):
+        lines = (pending + chunk).split(b"\n")
+        pending = lines.pop()
+        for line in lines:
+            if len(line) > 512 * 1024:
+                raise ValueError("Provider sent an oversized event.")
+            yield line.decode()
+        if len(pending) > 512 * 1024:
+            raise ValueError("Provider sent an oversized event.")
+    if pending:
+        yield pending.decode()
+
+
 async def provider(config, messages=None):
     url = endpoint(config)
     ollama = config["provider"] == "Ollama"
     async with httpx.AsyncClient(
-        headers=headers(config), timeout=httpx.Timeout(120, connect=8), trust_env=False
+        headers={**headers(config), "Accept-Encoding": "identity"},
+        timeout=httpx.Timeout(120, connect=8),
+        trust_env=False,
     ) as client:
         if messages is None:
-            resp = await client.get(
-                url + ("/api/tags" if ollama else "/models"), timeout=12
-            )
-            if resp.status_code in (404, 405, 501) and config.get("model"):
-                # Confirm manually configured chat-only servers without uploading documents.
-                async for _ in provider(
-                    config, [{"role": "user", "content": "Reply OK"}]
-                ):
-                    break
-                yield [config["model"]]
+            async with client.stream(
+                "GET", url + ("/api/tags" if ollama else "/models"), timeout=12
+            ) as resp:
+                if resp.status_code in (404, 405, 501) and config.get("model"):
+                    async for _ in provider(
+                        config, [{"role": "user", "content": "Reply OK"}]
+                    ):
+                        break
+                    yield [config["model"]]
+                    return
+                resp.raise_for_status()
+                data = json.loads(
+                    b"".join([part async for part in bounded_chunks(resp, 2 * 1024**2)])
+                )
+                rows = data["models" if ollama else "data"]
+                field = "name" if ollama else "id"
+                if not isinstance(rows, list):
+                    raise ValueError("Invalid provider model list.")
+                yield [
+                    m[field]
+                    for m in rows
+                    if isinstance(m, dict)
+                    and isinstance(m.get(field), str)
+                    and 0 < len(m[field]) <= 256
+                ][:4096]
                 return
-            resp.raise_for_status()
-            data = resp.json()
-            yield (
-                [m["name"] for m in data["models"]]
-                if ollama
-                else [m["id"] for m in data["data"]]
-            )
-            return
         body = {"model": config["model"], "messages": messages, "stream": True}
         async with client.stream(
             "POST", url + ("/api/chat" if ollama else "/chat/completions"), json=body
         ) as response:
             response.raise_for_status()
             produced = False
-            async for line in response.aiter_lines():
+            size = 0
+            async for line in stream_lines(response):
                 if not line.strip() or line.startswith((":", "event:", "id:")):
                     continue
                 line = line.removeprefix("data:").strip()
@@ -119,6 +162,13 @@ async def provider(config, messages=None):
                     choices = data.get("choices")
                     token = choices and choices[0].get("delta", {}).get("content")
                 if token:
+                    if not isinstance(token, str):
+                        raise ValueError("Expected text from the chat provider.")
+                    size += len(token)
+                    if size > 128000:
+                        raise ValueError(
+                            "Answer exceeded 128,000 characters. Try a narrower question."
+                        )
                     produced = True
                     yield token
             if not produced:
@@ -189,8 +239,11 @@ class Engine:
             elif op == "stop":
                 if self.chat:
                     self.chat.cancel()
-            elif op == "ask":
-                self.chat = asyncio.current_task()
+            elif op in ("ask", "search"):
+                if op == "ask":
+                    self.chat = asyncio.current_task()
+                if not msg["q"].strip() or len(msg["q"]) > 32000:
+                    raise ValueError("Enter 1 to 32,000 characters.")
                 if not self.ready:
                     raise ValueError("Wait for the folder scan to finish.")
                 sources = await asyncio.to_thread(
@@ -199,6 +252,9 @@ class Engine:
                     max(1, min(20, int(config["limit"]))),
                     max(100, min(40000, int(config["budget"]))),
                 )
+                if op == "search":
+                    self.emit("matches", sources)
+                    return
                 self.emit("sources", sources)
                 async for token in provider(
                     config, prompt(msg["q"], msg["history"], sources)
