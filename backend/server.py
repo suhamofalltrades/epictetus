@@ -21,13 +21,33 @@ def operator_config():
         raise ValueError("PROVIDER must be ollama or openai")
     url = endpoint({"url": os.getenv("LLM_URL", "http://host.docker.internal:11434")})
     key = read_secret(Path("/run/secrets/llm_key"))
+    backup = None
+    if os.getenv("FALLBACK_URL"):
+        secret = read_secret(Path("/run/secrets/fallback_key"))
+        backup = dict(
+            url=endpoint(dict(url=os.environ["FALLBACK_URL"])),
+            model=os.environ["FALLBACK_MODEL"],
+            provider="Ollama"
+            if os.getenv("FALLBACK_PROVIDER", "ollama") == "ollama"
+            else "OpenAI compatible",
+            key=secret,
+            useKey=bool(secret),
+        )
+        if not backup["model"]:
+            raise ValueError("Set FALLBACK_MODEL")
     return dict(
+        backup=backup,
         provider="Ollama" if provider == "ollama" else "OpenAI compatible",
         url=url,
         key=key,
         useKey=bool(key),
         model=os.getenv("MODEL_ID", ""),
     )
+
+
+def public_backup(config):
+    backup = config.get("backup")
+    return {k: backup[k] for k in ("provider", "model", "url")} if backup else None
 
 
 def command(raw, config):
@@ -55,6 +75,11 @@ def command(raw, config):
         budget=int(client.get("budget", 6000)),
     )
     result = dict(op=op, config=safe)
+    if op == "ask":
+        backup = config.get("backup")
+        if backup and raw.get("fallback") == public_backup(config):
+            result["fallback"] = backup
+        result.update(files=raw.get("files", []), compact=raw.get("compact") is True)
     if op in ("ask", "search"):
         q = raw.get("q")
         history = raw.get("history", [])
@@ -148,7 +173,7 @@ def create_app(data, documents, dist, config):
         if len(peers) >= 8:
             raise web.HTTPServiceUnavailable()
         ws = web.WebSocketResponse(
-            compress=False, heartbeat=30, max_msg_size=256 * 1024
+            compress=False, heartbeat=30, max_msg_size=4 * 1024**2
         )
         await ws.prepare(request)
         try:
@@ -167,7 +192,13 @@ def create_app(data, documents, dist, config):
             index=library.index, publish=lambda e, d: queue.put_nowait((e, d))
         )
         queue.put_nowait(
-            ("session", {k: config[k] for k in ("provider", "url", "model")})
+            (
+                "session",
+                dict(
+                    backup=public_backup(config),
+                    **{k: config[k] for k in ("provider", "url", "model")},
+                ),
+            )
         )
         queue.put_nowait(("index", state))
 

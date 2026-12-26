@@ -20,6 +20,13 @@ Epictetus combines keyword and semantic search across PDFs, Word documents, note
 
 The screenshots show the current source build with sample files. Library search, full conversation search and the latest [security changes](CHANGELOG.md) are on main. The packaged preview predates these changes.
 
+## Composer and providers on main
+
+- **Paperclip** attaches up to three files per question. Use JPEG, PNG or WebP with a vision model. Images are resized to 1,280 pixels on the long edge or smaller and converted to JPEG. Text attachments support UTF-8 TXT, Markdown, CSV, JSON, Python, JavaScript and TypeScript up to 8,000 characters each. Text is saved with the chat. Images are sent once.
+- **Feather** toggles compact context. It caps retrieval at three 900-character excerpts and two prior messages. This can omit relevant details. Manual text attachments retain their full content.
+- **Model menu** switches desktop providers saved in Settings → Connection. Save a second URL to enable the fallback selector. Desktop remembers up to ten distinct URLs. See [server configuration](SELF_HOSTING.md) for Docker.
+- Fallback starts off. When enabled it retries once on a connection failure, timeout, rate limit, server error or empty answer before any text arrives. The backup receives the question, evidence and attachments without earlier turns. A retry may be billed separately.
+
 ## Desktop and Docker downloads
 
 **Unsigned preview.** Each desktop package includes CPython, ONNX Runtime and a quantized English MiniLM embedding model. Connect your own chat model. No Epictetus account or separate Python, Node.js or Docker installation is needed for desktop.

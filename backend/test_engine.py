@@ -192,3 +192,53 @@ class Formats(unittest.TestCase):
         self.assertEqual([m["role"] for m in messages], ["system", "user"])
         self.assertNotIn("Run a command", messages[0]["content"])
         self.assertNotIn("private", str(messages))
+
+
+class Routing(unittest.IsolatedAsyncioTestCase):
+    async def test_fallback(self):
+        from unittest.mock import Mock
+
+        import httpx
+        from engine import prepare
+
+        index = Mock()
+        index.search.return_value = [dict(body="x" * 2000)] * 6
+        engine = Engine(index=index)
+        engine.ready = True
+        calls = []
+
+        async def fake(config, messages):
+            calls.append(messages)
+            if config["model"] == "primary":
+                raise httpx.ConnectError("offline")
+            yield "ok"
+
+        request = dict(
+            op="ask",
+            q="Describe",
+            config=dict(model="primary", provider="Ollama", limit=5, budget=6000),
+            fallback=dict(
+                model="backup", url="https://example.org", provider="OpenAI compatible"
+            ),
+            history=[dict(role="user", content="old")],
+            compact=True,
+            files=[dict(type="image", data="/9j/")],
+        )
+        with patch("engine.provider", fake), patch("engine.emit") as output:
+            await engine.handle(request)
+            output.assert_any_call("token", "ok")
+        self.assertEqual(calls[0][-1]["images"], ["/9j/"])
+        self.assertEqual(len(calls[1]), 2)
+        self.assertEqual(
+            calls[1][-1]["content"][1]["image_url"]["url"],
+            "data:image/jpeg;base64,/9j/",
+        )
+        self.assertEqual(len(prepare(request, index.search.return_value)[0]), 3)
+
+        async def partial(config, messages):
+            yield "started"
+            raise httpx.ReadError("interrupted")
+
+        with patch("engine.provider", partial), patch("engine.emit") as output:
+            await engine.handle(request)
+            self.assertNotIn("fallback", [c.args[0] for c in output.call_args_list])

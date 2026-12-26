@@ -78,6 +78,20 @@ test("first launch, real index, loopback chat and citation preview", async ({
     await expect(page.getByText("1 indexed file")).toBeVisible();
     await page.getByText("Start chatting").click();
     await page.screenshot({ path: test.info().outputPath("library.png") });
+    await page.getByLabel("Compact context").click();
+    await page.locator(".composer input[type=file]").setInputFiles([
+      {
+        name: "sample.png",
+        mimeType: "image/png",
+        buffer: await page.screenshot(),
+      },
+      {
+        name: "notes.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.from("special note"),
+      },
+    ]);
+    await expect(page.getByText("sample.png")).toBeVisible();
     await page
       .getByLabel("Message", { exact: true })
       .fill("When does the train arrive?");
@@ -89,6 +103,9 @@ test("first launch, real index, loopback chat and citation preview", async ({
     await expect(page.locator(".prose .katex")).toHaveCount(1);
     expect(body).toContain("train arrives at noon");
     expect(body).not.toContain(dir);
+    expect(JSON.parse(body).messages.at(-1).images[0]).toMatch(/^\/9j/);
+    expect(body).toContain("special note");
+    expect(await page.evaluate(() => localStorage.chats)).not.toContain("/9j/");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+,");
     await page.getByText("Appearance").click();

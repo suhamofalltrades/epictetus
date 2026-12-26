@@ -1,0 +1,7 @@
+services:
+  epictetus:
+    secrets:
+      - fallback_key
+secrets:
+  fallback_key:
+    file: ${FALLBACK_KEY_FILE:?Set FALLBACK_KEY_FILE to a readable key file outside your library}

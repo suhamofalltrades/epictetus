@@ -2,7 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 export const hosted = !("__TAURI_INTERNALS__" in window);
-export type ServerConfig = { url: string; model: string; provider: string };
+export type ServerConfig = {
+  backup?: { url: string; provider: string; model: string };
+  url: string;
+  model: string;
+  provider: string;
+};
 type Packet = { payload: { event: string; data: any } };
 type Listener = (p: Packet) => void;
 let socket: WebSocket | undefined;

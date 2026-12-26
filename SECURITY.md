@@ -20,3 +20,7 @@ The web edition is a single-owner service. The access token authorizes the entir
 API keys require HTTPS except on localhost, 127.0.0.1 and ::1. Plain HTTP without a key can still expose documents on the network. Provider discovery is limited to 2 MiB and chat streams to 8 MiB, with a 512 KiB event limit and 128,000 characters per answer. Providers must honor the identity encoding request. These limits do not sandbox the provider or document parser.
 
 The indexer rejects files with multiple hard links. Library search runs on the indexing machine without calling the chat provider. In web mode the query and passages still cross the browser-to-server connection. Authenticated web sessions are capped at eight. Apply connection and request rate limits at a trusted reverse proxy before allowing remote access.
+
+## Attachments and fallback
+
+Manual attachments bypass library filename filtering. Inspect each file before sending. The client converts images to JPEG and excludes image bytes from stored chats. Uploaded text becomes evidence in the saved chat. Models may repeat sensitive details in answers. Neither attachment type is added to the folder index. The provider may retain inputs. Opting into a backup allows the current question and all its evidence and files to reach a second service on retry, even when a primary request times out after delivery. This can incur charges at both providers.

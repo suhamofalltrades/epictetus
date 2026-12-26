@@ -1,3 +1,5 @@
+import { readFile, type Attachment } from "./files";
+import { Paperclip, Feather } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -67,6 +69,7 @@ type Message = {
   content: string;
   sources?: Source[];
   endpoint?: string;
+  note?: string;
 };
 type Chat = { id: string; messages: Message[] };
 type Status = {
@@ -197,6 +200,21 @@ function App({ server }: { server?: ServerConfig }) {
       budget: saved.budget,
     };
   });
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [reading, setReading] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const [compact, setCompact] = useState(() => load("compact", false));
+  const [profiles, setProfiles] = useState(() =>
+    load<(typeof defaults)[]>("profiles", []),
+  );
+  const backups = server
+    ? server.backup
+      ? [server.backup]
+      : []
+    : profiles.filter((p) => p.url !== config.url);
+  const routed = useRef(false);
+  const [backupUrl, setBackupUrl] = useState("");
+  const fallback = backups.find((p) => p.url === backupUrl);
   const [deleting, setDeleting] = useState("");
   const [copied, setCopied] = useState("");
   const autoScroll = useRef(true);
@@ -293,8 +311,24 @@ function App({ server }: { server?: ServerConfig }) {
           setDraft((d) => ({ ...d, model: d.model || data[0] || "" }));
           break;
         case "saved":
+          if (!hosted) {
+            const next = [
+              state.draft,
+              state.config,
+              ...load<(typeof defaults)[]>("profiles", []),
+            ]
+              .filter(
+                (p, i, a) =>
+                  p.model && a.findIndex((x) => x.url === p.url) === i,
+              )
+              .slice(0, 10);
+            setProfiles(next);
+            save("profiles", next);
+          }
+          setBackupUrl("");
           save("provider", state.draft);
           if (state.config.url !== state.draft.url) {
+            setFiles([]);
             setId("");
             setQ("");
           }
@@ -311,9 +345,20 @@ function App({ server }: { server?: ServerConfig }) {
         case "sources":
           updateLast((m) => ({ ...m, sources: data }));
           break;
+        case "fallback":
+          routed.current = true;
+          setOnline(false);
+          updateLast((m) => ({
+            ...m,
+            endpoint: data.url,
+            note: "Fallback · " + data.model,
+          }));
+          break;
         case "token":
-          setModelUrl(state.config.url);
-          setOnline(true);
+          if (!routed.current) {
+            setModelUrl(state.config.url);
+            setOnline(true);
+          }
           updateLast((m) => ({ ...m, content: m.content + data }));
           break;
         case "done":
@@ -385,15 +430,18 @@ function App({ server }: { server?: ServerConfig }) {
     setPanel(name);
   }
   function fresh() {
-    if (busy) return;
+    if (busy || reading) return;
     show("");
+    setFiles([]);
     setId("");
     setQ("");
     setTimeout(() => input.current?.focus(), 80);
   }
   function choose(chat: string) {
+    if (reading) return;
     autoScroll.current = true;
     setQ("");
+    setFiles([]);
     setId(chat);
     show("");
     if (innerWidth < 820) setCollapsed(true);
@@ -436,8 +484,9 @@ function App({ server }: { server?: ServerConfig }) {
     scan(paths);
   }
   function ask() {
-    if (!q.trim() || busy || scanning) return;
+    if (!q.trim() || busy || scanning || reading || pending) return;
     autoScroll.current = true;
+    routed.current = false;
     stopped.current = false;
     const next =
       id || Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
@@ -454,7 +503,14 @@ function App({ server }: { server?: ServerConfig }) {
       id: next,
       messages: [
         ...messages,
-        { role: "user", content: q.trim(), endpoint: config.url },
+        {
+          role: "user",
+          content: q.trim(),
+          note: files.length
+            ? files.length + " attached · this turn only"
+            : undefined,
+          endpoint: config.url,
+        },
         { role: "assistant", content: "", endpoint: config.url },
       ],
     };
@@ -463,7 +519,15 @@ function App({ server }: { server?: ServerConfig }) {
     setBusy(true);
     setError("");
     setQ("");
-    send("ask", { q: q.trim(), config, history });
+    send("ask", {
+      q: q.trim(),
+      config,
+      history,
+      compact,
+      fallback,
+      files: files.map(({ type, data }) => ({ type, data })),
+    });
+    setFiles([]);
   }
   function submit(op: string) {
     setError("");
@@ -760,7 +824,7 @@ function App({ server }: { server?: ServerConfig }) {
             </Button>
             <Button
               className="nav"
-              disabled={busy || !!pending}
+              disabled={busy || reading || !!pending}
               onClick={() => show("Search library")}
             >
               <BookOpen />
@@ -814,7 +878,7 @@ function App({ server }: { server?: ServerConfig }) {
             </Button>
             <Button
               className="nav"
-              disabled={busy || !!pending}
+              disabled={busy || reading || !!pending}
               onClick={() => show("Settings")}
             >
               <Settings2 />
@@ -829,7 +893,10 @@ function App({ server }: { server?: ServerConfig }) {
                 <PanelLeft />
               </Icon>
             )}
-            <Button disabled={busy || !!pending} onClick={() => show("Models")}>
+            <Button
+              disabled={busy || reading || !!pending}
+              onClick={() => show("Models")}
+            >
               <span
                 title={
                   online && modelUrl === config.url
@@ -876,12 +943,16 @@ function App({ server }: { server?: ServerConfig }) {
                   m.role === "user" ? (
                     <div key={i} className="question">
                       {m.content}
+                      {m.note && <div className="small muted">{m.note}</div>}
                     </div>
                   ) : (
                     <article key={i}>
                       <div className="row font-semibold mb-3">
                         <Logo />
-                        Epictetus
+                        Epictetus{" "}
+                        {m.note && (
+                          <span className="small muted">{m.note}</span>
+                        )}
                         {m.content && (
                           <div className="row ml-auto muted">
                             <Icon
@@ -977,7 +1048,74 @@ function App({ server }: { server?: ServerConfig }) {
               </div>
             )}
             {!panel && issue}
+            {fallback && (
+              <div className="route small">
+                Fallback enabled · Question, sources and attachments may go to{" "}
+                {fallback.url} ({fallback.model})
+              </div>
+            )}
             <div className="composer">
+              <input
+                hidden
+                style={{ display: "none" }}
+                ref={picker}
+                type="file"
+                multiple
+                accept=".jpg,.jpeg,.png,.webp,.txt,.md,.csv,.json,.py,.js,.ts"
+                onChange={async (e) => {
+                  const selected = Array.from(e.target.files || []);
+                  e.target.value = "";
+                  if (files.length + selected.length > 3) {
+                    setError("Attach up to three files.");
+                    return;
+                  }
+                  setReading(true);
+                  setError("");
+                  try {
+                    const next = await Promise.all(selected.map(readFile));
+                    setFiles([...files, ...next]);
+                  } catch (error) {
+                    setError(String(error));
+                  } finally {
+                    setReading(false);
+                  }
+                }}
+              />
+              {reading && <p role="status">Preparing files…</p>}
+              {files.length > 0 && (
+                <>
+                  <div className="attachments">
+                    {files.map((f, i) => (
+                      <button
+                        className="chip"
+                        key={i}
+                        title={"Remove " + f.name}
+                        onClick={() =>
+                          setFiles(files.filter((_, j) => j !== i))
+                        }
+                      >
+                        {f.type === "image" ? (
+                          <img
+                            width="28"
+                            height="28"
+                            alt=""
+                            src={"data:image/jpeg;base64," + f.data}
+                          />
+                        ) : (
+                          <FileText />
+                        )}
+                        <span className="truncate">{f.name}</span>
+                        <X />
+                      </button>
+                    ))}
+                  </div>
+                  <p className="small muted break-all">
+                    Sent once to {config.url}. Images need vision support. Text
+                    is saved with the chat.
+                  </p>
+                </>
+              )}
+
               <textarea
                 ref={input}
                 aria-label="Message"
@@ -998,6 +1136,25 @@ function App({ server }: { server?: ServerConfig }) {
                 }}
               />
               <div className="row">
+                <Icon
+                  disabled={busy || reading}
+                  title="Attach images or text files"
+                  action={() => picker.current?.click()}
+                >
+                  <Paperclip />
+                </Icon>
+                <button
+                  aria-label="Compact context"
+                  aria-pressed={compact}
+                  title="Compact context · up to 3 short passages and 2 prior messages"
+                  className="compact"
+                  onClick={() => {
+                    save("compact", !compact);
+                    setCompact(!compact);
+                  }}
+                >
+                  <Feather />
+                </button>
                 <Button disabled={busy} onClick={() => show("Folders")}>
                   <FolderOpen />
                   {roots.length
@@ -1010,7 +1167,9 @@ function App({ server }: { server?: ServerConfig }) {
                   variant="default"
                   size="icon"
                   aria-label={busy ? "Stop response" : "Send message"}
-                  disabled={!busy && (!q.trim() || scanning)}
+                  disabled={
+                    !busy && (!q.trim() || scanning || reading || !!pending)
+                  }
                   onClick={() => (busy ? send("stop") : ask())}
                 >
                   {busy ? <Square fill="currentColor" /> : <ArrowUp />}
@@ -1021,7 +1180,9 @@ function App({ server }: { server?: ServerConfig }) {
               warning(config.url)
             ) : (
               <div className="hint">
-                Enter to send · Shift + Enter for a new line
+                {compact
+                  ? "Compact · 3 passages max · 2 prior messages"
+                  : "Enter to send · Shift + Enter for a new line"}
               </div>
             )}
             {!messages.length && roots.length > 0 && (
@@ -1256,6 +1417,47 @@ function App({ server }: { server?: ServerConfig }) {
                     {m === config.model && <Check />}
                   </Button>
                 ))}
+                {!hosted &&
+                  backups.map((p) => (
+                    <Button
+                      className="nav"
+                      key={p.url}
+                      onClick={() => {
+                        const next = profiles.find((x) => x.url === p.url)!;
+                        setConfig(next);
+                        save("provider", next);
+                        setBackupUrl("");
+                        setOnline(false);
+                        fresh();
+                      }}
+                    >
+                      <Server />
+                      <span className="truncate">
+                        {p.model} · {p.url}
+                      </span>
+                    </Button>
+                  ))}
+                {backups.length > 0 && (
+                  <label>
+                    Fallback provider
+                    <select
+                      className="backup"
+                      value={backupUrl}
+                      onChange={(e) => setBackupUrl(e.target.value)}
+                    >
+                      <option value="">Off</option>
+                      {backups.map((p) => (
+                        <option key={p.url} value={p.url}>
+                          {p.model} · {p.url}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="small muted">
+                      Retry a failed request with its passages and files.
+                      Earlier messages stay private.
+                    </span>
+                  </label>
+                )}
                 <Button variant="outline" onClick={() => show("Settings")}>
                   <Settings2 />
                   Connection settings
@@ -1369,7 +1571,7 @@ function App({ server }: { server?: ServerConfig }) {
                   )
                   .map(([s, k, f], i) => (
                     <Button
-                      disabled={busy || !!pending}
+                      disabled={busy || reading || !!pending}
                       key={i}
                       className="nav"
                       onClick={f}

@@ -59,3 +59,9 @@ docker compose exec epictetus cat /data/access-token
 ## Upgrading from the 0.2 preview to main
 
 Use HTTPS for provider keys outside the container's loopback interface, including host.docker.internal. The provider must support uncompressed responses. Rebuild with `docker compose up -d --build` to include the [changes on main](CHANGELOG.md). The published 0.2 archive contains the previous code. Only eight authenticated browser sessions can be active at once. Close unused tabs to free sessions.
+
+## Optional backup provider on main
+
+Set `FALLBACK_URL`, `FALLBACK_MODEL` and `FALLBACK_PROVIDER` (ollama or openai) alongside the primary provider variables. For authenticated providers use HTTPS, set `FALLBACK_KEY_FILE` to a readable secret file outside the library and add `-f compose.fallback.yaml` after the other Compose files. Rebuild and restart. Only the operator can configure the backup destination. The browser must select it in the model menu before requests can use it.
+
+A backup request can include text, pictures and indexed material. Use a vision model for both routes when sending images. The WebSocket message limit is 4 MiB. Reverse proxies should permit upgrades and accommodate that size.

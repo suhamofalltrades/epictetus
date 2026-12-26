@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Attach images or text, toggle compact context and switch saved providers with an optional single backup.
+
 - Search the index directly and expand passages without sending a question to the model. Chat search now matches questions and replies throughout a conversation.
 - Restrict API keys to HTTPS or loopback HTTP. Switch authenticated LAN endpoints to HTTPS before upgrading.
 - Limit provider response sizes and active web sessions. Disable WebSocket compression, tighten browser security headers and reject additional credential filenames and hard-linked files.

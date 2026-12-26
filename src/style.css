@@ -583,3 +583,60 @@ input::placeholder {
   cursor: pointer;
   color: var(--accent);
 }
+.attachments {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 4px 0 8px;
+}
+.attachments .chip {
+  max-width: 190px;
+}
+.attachments img {
+  border-radius: 5px;
+  height: 28px;
+  object-fit: cover;
+}
+.compact {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.compact[aria-pressed="true"],
+.compact:hover,
+.route {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.route,
+.backup {
+  width: 100%;
+  padding: 9px;
+  border-radius: 9px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.backup {
+  border: 1px solid var(--border);
+  color: inherit;
+  background: inherit;
+}
+.composer {
+  transition:
+    border-color 0.18s,
+    box-shadow 0.18s;
+}
+.composer:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+@media (max-width: 500px) {
+  .composer .row {
+    gap: 2px;
+  }
+  .composer .row button {
+    padding-inline: 5px;
+  }
+}
