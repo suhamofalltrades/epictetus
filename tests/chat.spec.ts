@@ -16,7 +16,8 @@ test("first launch, real index, loopback chat and citation preview", async ({
   );
   let body = "";
   const server = createServer((req, res) => {
-    if (req.method === "GET") res.end('{"models":[{"name":"local-test"}]}');
+    if (req.method === "GET")
+      res.end('{"models":[{"name":"local-test"},{"name":"other-model"}]}');
     else {
       req.on("data", (chunk) => (body += chunk));
       req.on("end", () =>
@@ -48,6 +49,26 @@ test("first launch, real index, loopback chat and citation preview", async ({
     );
     await page.addInitScript((dir) => {
       const w = window as any;
+      w.SpeechRecognition = class {
+        processLocally = false;
+        onresult: any;
+        onend: any;
+        start() {
+          this.onresult({ results: [[{ transcript: "Dictated draft" }]] });
+          this.onend();
+        }
+        abort() {}
+      };
+      w.speechSynthesis.getVoices = () => [
+        { localService: true, lang: navigator.language },
+      ];
+      w.SpeechSynthesisUtterance = class {
+        constructor(public text: string) {}
+      };
+      w.speechSynthesis.speak = (utterance: any) => {
+        w.spoken = utterance.text;
+      };
+
       w.__TAURI_INTERNALS__ = {
         transformCallback: (f: any) => {
           w.receive = f;
@@ -78,7 +99,20 @@ test("first launch, real index, loopback chat and citation preview", async ({
     await expect(page.getByText("1 indexed file")).toBeVisible();
     await page.getByText("Start chatting").click();
     await page.screenshot({ path: test.info().outputPath("library.png") });
-    await page.getByLabel("Compact context").click();
+    await page.getByLabel("Choose model · local-test").click();
+    await page.getByPlaceholder("Search models").fill("other");
+    await page.getByRole("button", { name: "other-model" }).click();
+    await page.getByLabel("Thinking level", { exact: true }).click();
+    await page.getByLabel("Reasoning effort").fill("3");
+    await page.getByLabel("Close thinking controls").click();
+    await page.getByLabel("Voice mode", { exact: true }).click();
+    await page.getByLabel(/Allow browser speech/).check();
+    await page.getByText("Dictate", { exact: true }).click();
+    await expect(page.getByLabel("Message", { exact: true })).toHaveValue(
+      "Dictated draft",
+    );
+    expect(body).toBe("");
+
     await page.locator(".composer input[type=file]").setInputFiles([
       {
         name: "sample.png",
@@ -96,6 +130,10 @@ test("first launch, real index, loopback chat and citation preview", async ({
       .getByLabel("Message", { exact: true })
       .fill("When does the train arrive?");
     await page.getByLabel("Send message").click();
+    await expect
+      .poll(() => page.evaluate(() => (window as any).spoken))
+      .toContain("noon");
+    await page.getByLabel("Exit voice mode").click();
     await page.getByRole("button", { name: "[1]", exact: true }).click();
     await expect(
       page.getByText("The train arrives at noon.", { exact: false }),
@@ -105,6 +143,8 @@ test("first launch, real index, loopback chat and citation preview", async ({
     expect(body).not.toContain(dir);
     expect(JSON.parse(body).messages.at(-1).images[0]).toMatch(/^\/9j/);
     expect(body).toContain("special note");
+    expect(JSON.parse(body).model).toBe("other-model");
+    expect(body).toContain("cross-check");
     expect(await page.evaluate(() => localStorage.chats)).not.toContain("/9j/");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+,");

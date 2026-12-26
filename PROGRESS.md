@@ -59,3 +59,9 @@ The Linux ARM64 desktop build and extracted-engine smoke also passed after the w
 - Eight Python tests, frozen-engine fresh-profile smoke, production build and both Chromium flows passed. Verified canvas conversion and Ollama image payload through the browser fixture, OpenAI image formatting and retry boundaries in unit tests, and backup destination enforcement in a local server check. Compose configuration and Python lint passed. No live vision inference or new native installer validation in this pass.
 - Identifier benchmark scored 40/40 with a 5.61 s index, 41 ms rescan, 5.1 ms average query and 103.2 MiB peak RSS. Compact mode uses character caps, so token savings vary by tokenizer and input.
 - The separate private preview now uses checksum-verified Qwen2.5-1.5B-Instruct Q4_K_M with an 8,192-token context. The model correctly returned June 15, 10 am and Platform 2 for a two-part question about the sample museum. This text-only model is external to the application packages.
+
+## Chat controls and voice
+
+Removed compact mode from the composer, server and retrieval path. Added a searchable provider model list, a four-position thinking slider, browser dictation and local spoken replies. The preview answered the two-part museum question correctly using High with Qwen2.5, which receives evidence-checking instructions.
+
+Nine backend tests, production build, standalone engine smoke and Chromium desktop and mobile flows passed. The identifier benchmark scored 40/40 with a 6.71 s index and 103.4 MiB peak RSS. Browser tests use simulated speech APIs. Physical microphones, voices, platform webview support and live native reasoning endpoints remain unverified.

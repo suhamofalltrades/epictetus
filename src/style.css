@@ -554,9 +554,6 @@ input::placeholder {
   }
 }
 @media (max-height: 660px) {
-  .welcome + .compose .chip {
-    display: none;
-  }
   .welcome + .compose {
     padding-bottom: 0;
   }
@@ -597,16 +594,6 @@ input::placeholder {
   height: 28px;
   object-fit: cover;
 }
-.compact {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-}
-.compact[aria-pressed="true"],
-.compact:hover,
 .route {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -638,5 +625,105 @@ input::placeholder {
   }
   .composer .row button {
     padding-inline: 5px;
+  }
+}
+.welcome h1 {
+  font-size: clamp(25px, 3vw, 31px);
+  font-weight: 520;
+  letter-spacing: -0.04em;
+}
+.column {
+  width: min(760px, calc(100% - 32px));
+}
+.composer {
+  border-radius: 26px;
+  padding: 12px 14px;
+  box-shadow:
+    0 3px 16px #0000000a,
+    0 1px 4px #00000006;
+}
+.composer textarea {
+  min-height: 46px;
+  font-size: 16px;
+  padding: 5px 8px;
+}
+.composer .primary,
+.voiceToggle,
+.composer .ghost {
+  border-radius: 999px;
+}
+.voiceToggle,
+.composer .primary {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--foreground);
+  color: var(--background);
+}
+.voiceToggle[aria-pressed="true"],
+.effort[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--onAccent);
+}
+.voiceToggle svg {
+  width: 20px;
+  height: 20px;
+}
+.effort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  padding: 6px 11px;
+  border-radius: 24px;
+  font-size: 13px;
+}
+.effort:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.voiceBox {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 12px 18px;
+  margin-bottom: 10px;
+  display: grid;
+  gap: 8px;
+  max-height: 35vh;
+  overflow: auto;
+}
+.voiceBox input[type="range"] {
+  height: 18px;
+  padding: 0;
+}
+.modelList {
+  max-height: 35vh;
+  overflow: auto;
+}
+.modelList .nav {
+  width: 100%;
+  height: auto;
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+header button:first-of-type {
+  font-weight: 580;
+}
+@media (max-width: 570px) {
+  .folderLabel {
+    display: none;
+  }
+  .composer {
+    padding: 10px;
+  }
+  .effort {
+    padding: 6px 8px;
+  }
+  .welcome + .compose {
+    padding-bottom: 3vh;
   }
 }

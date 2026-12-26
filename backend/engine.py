@@ -81,10 +81,6 @@ def prompt(q, history, sources):
 
 
 def prepare(msg, sources):
-    compact = msg.get("compact", False)
-    if compact:
-        sources = sources[:3]
-        sources = [dict(s, body=s["body"][:900]) for s in sources]
     files = msg.get("files", [])
     if not isinstance(files, list) or len(files) > 3:
         raise ValueError("Attach up to three files.")
@@ -156,6 +152,26 @@ async def stream_lines(response):
         yield pending.decode()
 
 
+def apply_effort(body, config):
+    level = config.get("effort")
+    if level not in ("low", "medium", "high"):
+        return
+    model = config["model"].lower().split("/")[-1]
+    if config["provider"] == "Ollama" and model.startswith("gpt-oss"):
+        body["think"] = level
+    elif config["provider"] != "Ollama" and model.startswith(
+        ("o1", "o3", "o4", "gpt-5", "gpt-oss")
+    ):
+        body["reasoning_effort"] = level
+    elif body["messages"] and body["messages"][0]["role"] == "system":
+        instruction = {
+            "low": "Answer directly with a brief evidence check.",
+            "medium": "Check the relevant evidence and explain the key supporting facts.",
+            "high": "Carefully cross-check all evidence for contradictions and missing details before answering. State important uncertainties.",
+        }
+        body["messages"][0]["content"] += " " + instruction[level]
+
+
 async def provider(config, messages=None):
     url = endpoint(config)
     ollama = config["provider"] == "Ollama"
@@ -192,6 +208,7 @@ async def provider(config, messages=None):
                 ][:4096]
                 return
         body = {"model": config["model"], "messages": messages, "stream": True}
+        apply_effort(body, config)
         async with client.stream(
             "POST", url + ("/api/chat" if ollama else "/chat/completions"), json=body
         ) as response:
@@ -310,7 +327,7 @@ class Engine:
                     return
                 sources, images = prepare(msg, sources)
                 self.emit("sources", sources)
-                history = msg["history"][-2:] if msg.get("compact") else msg["history"]
+                history = msg["history"]
                 backup = msg.get("fallback")
                 for target in [config, backup]:
                     started = False
@@ -318,7 +335,9 @@ class Engine:
                         messages = multimodal(
                             prompt(msg["q"], history, sources), images, target
                         )
-                        async for token in provider(target, messages):
+                        async for token in provider(
+                            dict(target, effort=msg.get("effort")), messages
+                        ):
                             started = True
                             self.emit("token", token)
                         break

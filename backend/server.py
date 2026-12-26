@@ -79,7 +79,7 @@ def command(raw, config):
         backup = config.get("backup")
         if backup and raw.get("fallback") == public_backup(config):
             result["fallback"] = backup
-        result.update(files=raw.get("files", []), compact=raw.get("compact") is True)
+        result.update(files=raw.get("files", []), effort=raw.get("effort"))
     if op in ("ask", "search"):
         q = raw.get("q")
         history = raw.get("history", [])
@@ -111,7 +111,7 @@ async def security_headers(request, response):
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
             "X-Frame-Options": "DENY",
-            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+            "Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
             "Cross-Origin-Resource-Policy": "same-origin",
         }
     )

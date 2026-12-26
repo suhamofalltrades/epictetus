@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Attach images or text, toggle compact context and switch saved providers with an optional single backup.
+- Redesigned the chat composer, removed compact mode and added voice dictation, local reply playback and a searchable model picker.
+
+- Attach images or text, choose a thinking level and switch saved providers with an optional single backup.
 
 - Search the index directly and expand passages without sending a question to the model. Chat search now matches questions and replies throughout a conversation.
 - Restrict API keys to HTTPS or loopback HTTP. Switch authenticated LAN endpoints to HTTPS before upgrading.

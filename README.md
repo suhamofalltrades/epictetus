@@ -22,8 +22,10 @@ The screenshots show the current source build with sample files. Library search,
 
 ## Composer and providers on main
 
-- **Paperclip** attaches up to three files per question. Use JPEG, PNG or WebP with a vision model. Images are resized to 1,280 pixels on the long edge or smaller and converted to JPEG. Text attachments support UTF-8 TXT, Markdown, CSV, JSON, Python, JavaScript and TypeScript up to 8,000 characters each. Text is saved with the chat. Images are sent once.
-- **Feather** toggles compact context. It caps retrieval at three 900-character excerpts and two prior messages. This can omit relevant details. Manual text attachments retain their full content.
+- **Plus** attaches up to three files per question. Use JPEG, PNG or WebP with a vision model. Images are resized to 1,280 pixels on the long edge or smaller and converted to JPEG. Text attachments support UTF-8 TXT, Markdown, CSV, JSON, Python, JavaScript and TypeScript up to 8,000 characters each. Text is saved with the chat. Images are sent once.
+- **Think** opens a slider with Auto, Low, Medium and High. Auto leaves the provider defaults alone. Explicit levels send reasoning effort to recognized OpenAI-compatible o1, o3, o4, GPT-5 and GPT-OSS model IDs, or the think setting to Ollama GPT-OSS. Other models receive evidence-checking guidance. Actual reasoning support depends on the endpoint. Choose Auto if a model rejects the setting.
+- **Voice mode** opens from the waveform button. Dictate a message, review it and press Send. Replies play through a local system voice while voice mode stays open. Use Stop or close the panel to end playback. Browser recognition requires a secure context and microphone permission. Some browsers need a local language pack or permission to use an external speech service. Use keyboard dictation if recognition is unavailable.
+- **Current model** in the chat header refreshes the provider list. Search and select a model to use on the next turn without clearing the chat. A server without discovery can still use the manually configured model.
 - **Model menu** switches desktop providers saved in Settings → Connection. Save a second URL to enable the fallback selector. Desktop remembers up to ten distinct URLs. See [server configuration](SELF_HOSTING.md) for Docker.
 - Fallback starts off. When enabled it retries once on a connection failure, timeout, rate limit, server error or empty answer before any text arrives. The backup receives the question, evidence and attachments without earlier turns. A retry may be billed separately.
 

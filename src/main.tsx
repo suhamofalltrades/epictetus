@@ -1,5 +1,6 @@
 import { readFile, type Attachment } from "./files";
-import { Paperclip, Feather } from "lucide-react";
+import { Voice } from "./Voice";
+import { AudioLines, Brain } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -203,7 +204,13 @@ function App({ server }: { server?: ServerConfig }) {
   const [files, setFiles] = useState<Attachment[]>([]);
   const [reading, setReading] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const [compact, setCompact] = useState(() => load("compact", false));
+  const [voice, setVoice] = useState(false);
+  const levels = ["Auto", "Low", "Medium", "High"];
+  const [level, setLevel] = useState(0);
+  const [thinking, setThinking] = useState(false);
+  useEffect(() => {
+    localStorage.removeItem("compact");
+  }, []);
   const [profiles, setProfiles] = useState(() =>
     load<(typeof defaults)[]>("profiles", []),
   );
@@ -428,9 +435,11 @@ function App({ server }: { server?: ServerConfig }) {
     setForget(false);
     setTab("Connection");
     setPanel(name);
+    if (name) setVoice(false);
   }
   function fresh() {
     if (busy || reading) return;
+    setVoice(false);
     show("");
     setFiles([]);
     setId("");
@@ -442,6 +451,7 @@ function App({ server }: { server?: ServerConfig }) {
     autoScroll.current = true;
     setQ("");
     setFiles([]);
+    setVoice(false);
     setId(chat);
     show("");
     if (innerWidth < 820) setCollapsed(true);
@@ -523,7 +533,7 @@ function App({ server }: { server?: ServerConfig }) {
       q: q.trim(),
       config,
       history,
-      compact,
+      effort: level ? levels[level].toLowerCase() : undefined,
       fallback,
       files: files.map(({ type, data }) => ({ type, data })),
     });
@@ -895,7 +905,12 @@ function App({ server }: { server?: ServerConfig }) {
             )}
             <Button
               disabled={busy || reading || !!pending}
-              onClick={() => show("Models")}
+              aria-label={"Choose model · " + config.model}
+              onClick={() => {
+                show("Models");
+                setPending("models");
+                send("models", { config });
+              }}
             >
               <span
                 title={
@@ -1015,19 +1030,7 @@ function App({ server }: { server?: ServerConfig }) {
                 animate={{ opacity: 1, y: 0 }}
                 className="column"
               >
-                <Landmark
-                  size={38}
-                  strokeWidth={1.45}
-                  className="accent mx-auto"
-                />
-                <h1>Ask your library</h1>
-                <p>
-                  {roots.length
-                    ? hosted
-                      ? "Search documents on your server, with sources."
-                      : "Find answers across your local files, with sources."
-                    : "Add a folder to ground your answers in local files."}
-                </p>
+                <h1>What can I help with?</h1>
               </motion.div>
             )}
           </section>
@@ -1052,6 +1055,53 @@ function App({ server }: { server?: ServerConfig }) {
               <div className="route small">
                 Fallback enabled · Question, sources and attachments may go to{" "}
                 {fallback.url} ({fallback.model})
+              </div>
+            )}
+            {voice && (
+              <Voice
+                busy={busy}
+                reply={messages.at(-1)?.content || ""}
+                append={(text) => {
+                  setQ((old) => (old + " " + text).trim().slice(0, 32000));
+                  input.current?.focus();
+                }}
+                close={() => setVoice(false)}
+              />
+            )}
+            {thinking && (
+              <div className="voiceBox">
+                <div className="row">
+                  <strong>Thinking level</strong>
+                  <span className="ml-auto">{levels[level]}</span>
+                  <Icon
+                    title="Close thinking controls"
+                    action={() => setThinking(false)}
+                  >
+                    <X />
+                  </Icon>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="3"
+                  step="1"
+                  value={level}
+                  aria-label="Reasoning effort"
+                  aria-valuetext={levels[level]}
+                  onChange={(e) => setLevel(Number(e.target.value))}
+                />
+                <div className="flex justify-between small">
+                  {levels.map((l, i) => (
+                    <button key={l} onClick={() => setLevel(i)}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <p className="small muted">
+                  Auto uses model defaults. Other levels adjust reasoning on
+                  supported models or guide how carefully the model checks
+                  evidence.
+                </p>
               </div>
             )}
             <div className="composer">
@@ -1119,7 +1169,7 @@ function App({ server }: { server?: ServerConfig }) {
               <textarea
                 ref={input}
                 aria-label="Message"
-                placeholder="Ask a question…"
+                placeholder="Ask anything"
                 maxLength={32000}
                 rows={2}
                 value={q}
@@ -1141,28 +1191,46 @@ function App({ server }: { server?: ServerConfig }) {
                   title="Attach images or text files"
                   action={() => picker.current?.click()}
                 >
-                  <Paperclip />
+                  <Plus />
                 </Icon>
                 <button
-                  aria-label="Compact context"
-                  aria-pressed={compact}
-                  title="Compact context · up to 3 short passages and 2 prior messages"
-                  className="compact"
-                  onClick={() => {
-                    save("compact", !compact);
-                    setCompact(!compact);
-                  }}
+                  type="button"
+                  className="effort"
+                  aria-label="Thinking level"
+                  aria-expanded={thinking}
+                  onClick={() => setThinking(!thinking)}
                 >
-                  <Feather />
+                  <Brain />
+                  {level ? levels[level] : "Think"}
                 </button>
-                <Button disabled={busy} onClick={() => show("Folders")}>
+                <Button
+                  aria-label="Choose folders"
+                  disabled={busy}
+                  onClick={() => show("Folders")}
+                >
                   <FolderOpen />
-                  {roots.length
-                    ? roots.length + " folder" + (roots.length === 1 ? "" : "s")
-                    : "Add folders"}
+                  <span className="folderLabel">
+                    {roots.length
+                      ? roots.length +
+                        " folder" +
+                        (roots.length === 1 ? "" : "s")
+                      : "Add folders"}
+                  </span>
                   <ChevronDown />
                 </Button>
                 <div className="flex-1" />
+                <button
+                  className="voiceToggle"
+                  aria-label="Voice mode"
+                  title="Voice mode"
+                  aria-pressed={voice}
+                  onClick={() => {
+                    setVoice(!voice);
+                    setThinking(false);
+                  }}
+                >
+                  <AudioLines />
+                </button>
                 <Button
                   variant="default"
                   size="icon"
@@ -1180,34 +1248,9 @@ function App({ server }: { server?: ServerConfig }) {
               warning(config.url)
             ) : (
               <div className="hint">
-                {compact
-                  ? "Compact · 3 passages max · 2 prior messages"
-                  : "Enter to send · Shift + Enter for a new line"}
-              </div>
-            )}
-            {!messages.length && roots.length > 0 && (
-              <div className="flex gap-2 justify-center flex-wrap mt-5">
-                {["Summarize a topic", "Find a reference", "Explain code"].map(
-                  (s, i) => (
-                    <button
-                      className="chip"
-                      key={s}
-                      onClick={() => {
-                        setQ(
-                          [
-                            "Summarize what my files say about ",
-                            "Find references in my files to ",
-                            "Explain how this code works: ",
-                          ][i],
-                        );
-                        input.current?.focus();
-                      }}
-                    >
-                      {[<BookOpen />, <Search />, <FileText />][i]}
-                      {s}
-                    </button>
-                  ),
-                )}
+                {messages.length
+                  ? "Check important answers against the sources."
+                  : ""}
               </div>
             )}
           </div>
@@ -1397,26 +1440,49 @@ function App({ server }: { server?: ServerConfig }) {
             {["Folders", "Choose folders"].includes(panel) && folders}
             {panel === "Models" && (
               <div className="stack">
-                {[
-                  ...new Set([
-                    config.model,
-                    ...(modelUrl === config.url ? models : []),
-                  ]),
-                ].map((m) => (
-                  <Button
-                    className="nav"
-                    key={m}
-                    onClick={() => {
-                      const next = { ...config, model: m };
-                      save("provider", next);
-                      setConfig(next);
-                      show("");
-                    }}
-                  >
-                    {m}
-                    {m === config.model && <Check />}
-                  </Button>
-                ))}
+                <input
+                  placeholder="Search models"
+                  aria-label="Search models"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <div className="small muted">
+                  {pending
+                    ? "Refreshing provider list…"
+                    : config.provider +
+                      " · " +
+                      (modelUrl === config.url ? models.length : 0) +
+                      " discovered"}
+                </div>
+                <div className="modelList">
+                  {[
+                    ...new Set([
+                      config.model,
+                      ...(modelUrl === config.url ? models : []),
+                    ]),
+                  ]
+                    .filter(
+                      (m) =>
+                        m &&
+                        m.toLowerCase().includes(query.trim().toLowerCase()),
+                    )
+                    .map((m) => (
+                      <Button
+                        disabled={!!pending}
+                        className="nav"
+                        key={m}
+                        onClick={() => {
+                          const next = { ...config, model: m };
+                          save("provider", next);
+                          setConfig(next);
+                          show("");
+                        }}
+                      >
+                        {m}
+                        {m === config.model && <Check />}
+                      </Button>
+                    ))}
+                </div>
                 {!hosted &&
                   backups.map((p) => (
                     <Button

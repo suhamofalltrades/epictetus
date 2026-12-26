@@ -221,7 +221,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
                 model="backup", url="https://example.org", provider="OpenAI compatible"
             ),
             history=[dict(role="user", content="old")],
-            compact=True,
+            effort="high",
             files=[dict(type="image", data="/9j/")],
         )
         with patch("engine.provider", fake), patch("engine.emit") as output:
@@ -233,7 +233,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
             calls[1][-1]["content"][1]["image_url"]["url"],
             "data:image/jpeg;base64,/9j/",
         )
-        self.assertEqual(len(prepare(request, index.search.return_value)[0]), 3)
+        self.assertEqual(len(prepare(request, index.search.return_value)[0]), 6)
 
         async def partial(config, messages):
             yield "started"
@@ -242,3 +242,25 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         with patch("engine.provider", partial), patch("engine.emit") as output:
             await engine.handle(request)
             self.assertNotIn("fallback", [c.args[0] for c in output.call_args_list])
+
+
+class Thinking(unittest.TestCase):
+    def test_levels(self):
+        from engine import apply_effort
+
+        for model, kind, key in [
+            ("o3", "OpenAI compatible", "reasoning_effort"),
+            ("gpt-oss:20b", "Ollama", "think"),
+            ("qwen", "Ollama", None),
+        ]:
+            body = dict(messages=[dict(role="system", content="rules")])
+            config = dict(model=model, provider=kind)
+            apply_effort(body, config)
+            self.assertEqual(
+                body, dict(messages=[dict(role="system", content="rules")])
+            )
+            apply_effort(body, dict(config, effort="high"))
+            if key:
+                self.assertEqual(body[key], "high")
+            else:
+                self.assertIn("cross-check", body["messages"][0]["content"])
