@@ -373,19 +373,77 @@ class Index:
         }
 
     def search(self, query, limit=5, budget=6000):
-        db = self.connect()
+        with closing(self.connect()) as db:
+            return self._search(db, query, limit, budget)
+
+    def _search(self, db, query, limit, budget):
         scores = defaultdict(float)
-        terms = " OR ".join('"' + t + '"' for t in re.findall(r"\w+", query)[:40])
+        stop_words = {
+            "a",
+            "an",
+            "at",
+            "is",
+            "i",
+            "am",
+            "are",
+            "did",
+            "does",
+            "do",
+            "my",
+            "it",
+            "this",
+            "we",
+            "to",
+            "what",
+            "who",
+            "where",
+            "when",
+            "which",
+            "how",
+            "why",
+            "by",
+            "the",
+            "can",
+            "may",
+            "and",
+            "or",
+            "of",
+            "your",
+            "in",
+            "for",
+            "me",
+            "with",
+            "from",
+            "that",
+            "will",
+            "was",
+            "be",
+            "on",
+            "you",
+            "about",
+            "have",
+        }
+        tokens = dict.fromkeys(
+            t.casefold()
+            for t in re.findall(r"\w+", query)
+            if t.casefold() not in stop_words and len(t) < 128
+        )
+        terms = " OR ".join('"' + t + '"' for t in list(tokens)[:40])
         if not db.execute("SELECT 1 FROM files LIMIT 1").fetchone():
-            db.close()
             return []
         vec = self.embed(query)
         db.execute("BEGIN")
         ranks = [
-            db.execute(
-                "SELECT rowid FROM vectors WHERE embedding MATCH ? AND k=40 ORDER BY distance",
-                (vec,),
-            )
+            # On unit vectors L2 <= 1.17 corresponds to cosine >= 0.315.
+            # Keep exact keyword candidates even if their semantic score is low.
+            [
+                (i,)
+                for i, distance in db.execute(
+                    "SELECT rowid,distance FROM vectors WHERE embedding MATCH ? AND k=40 ORDER BY distance",
+                    (vec,),
+                )
+                if distance <= 1.17
+            ]
         ]
         if terms:
             # Stable sorting preserves insertion order on exact RRF ties.
@@ -401,13 +459,16 @@ class Index:
             for rank, (i,) in enumerate(ranking, 1):
                 scores[i] += 1 / (60 + rank)
         result = []
-        for i in sorted(scores, key=scores.get, reverse=True)[:limit]:
+        seen = set()
+        for i in sorted(scores, key=scores.get, reverse=True):
+            if len(result) >= limit or budget <= 0:
+                break
             path, section, body = db.execute(
                 "SELECT path,section,body FROM chunks WHERE id=?", (i,)
             ).fetchone()
-            if budget <= 0:
-                break
+            if body in seen:
+                continue
+            seen.add(body)
             result.append({"path": path, "section": section, "body": body[:budget]})
             budget -= len(body)
-        db.close()
         return result

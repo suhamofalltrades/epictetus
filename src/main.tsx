@@ -7,12 +7,23 @@ import {
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import {
+  hosted,
+  unlock,
+  lock,
+  subscribe,
+  request,
+  exportTheme,
+  type ServerConfig,
+} from "./transport";
 import { open } from "@tauri-apps/plugin-dialog";
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion, MotionConfig } from "motion/react";
 import {
+  Copy,
+  LockKeyhole,
+  Server,
+  RotateCcw,
   ArrowUp,
   ArrowRight,
   Check,
@@ -55,6 +66,7 @@ type Message = {
   role: "user" | "assistant";
   content: string;
   sources?: Source[];
+  endpoint?: string;
 };
 type Chat = { id: string; messages: Message[] };
 type Status = {
@@ -111,12 +123,90 @@ function Logo() {
     </span>
   );
 }
-function App() {
-  const [config, setConfig] = useState(() => load("provider", defaults));
+function Hosted() {
+  const [server, setServer] = useState<ServerConfig>();
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState("");
+  if (server) return <App server={server} />;
+  return (
+    <div className="gate intro">
+      <form
+        className="gateForm stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const input = e.currentTarget.elements.namedItem(
+            "token",
+          ) as HTMLInputElement;
+          setConnecting(true);
+          setError("");
+          unlock(input.value, setServer, (reason) => {
+            setServer(undefined);
+            setConnecting(false);
+            setError(reason);
+          });
+          input.value = "";
+        }}
+      >
+        <div className="row brand">
+          <Logo />
+          Epictetus
+        </div>
+        <h1>Open your library</h1>
+        <p>
+          Enter the access token from your Epictetus server. Chats and source
+          previews are saved in this browser.
+        </p>
+        <label>
+          Access token
+          <input
+            type="password"
+            name="token"
+            required
+            autoFocus
+            autoComplete="current-password"
+          />
+        </label>
+        {error && (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        )}
+        <Button variant="default" disabled={connecting}>
+          {connecting ? "Connecting…" : "Unlock library"}
+          <ArrowRight />
+        </Button>
+        <details>
+          <summary>Where is my token?</summary>
+          <p>Run this command in your Compose project on the server.</p>
+          <pre>docker compose exec epictetus cat /data/access-token</pre>
+        </details>
+      </form>
+    </div>
+  );
+}
+function App({ server }: { server?: ServerConfig }) {
+  const [config, setConfig] = useState(() => {
+    const saved = load("provider", defaults);
+    if (!server) return saved;
+    return {
+      ...defaults,
+      ...server,
+      model:
+        server.url === saved.url ? saved.model || server.model : server.model,
+      limit: saved.limit,
+      budget: saved.budget,
+    };
+  });
+  const [deleting, setDeleting] = useState("");
+  const [copied, setCopied] = useState("");
+  const autoScroll = useRef(true);
+  const stopped = useRef(false);
   const [draft, setDraft] = useState(config),
     [key, setKey] = useState(""),
     [forget, setForget] = useState(false);
-  const [roots, setRoots] = useState<string[]>(() => load("roots", []));
+  const [roots, setRoots] = useState<string[]>(() =>
+    hosted ? ["/documents"] : load("roots", []),
+  );
   const [modelUrl, setModelUrl] = useState("");
   const [models, setModels] = useState<string[]>([]),
     [online, setOnline] = useState(false);
@@ -144,7 +234,13 @@ function App() {
   const current = useRef({ draft, config, roots, busy, scanning, panel });
   current.current = { draft, config, roots, busy, scanning, panel };
   function send(op: string, args: object = {}) {
-    return invoke("request", { message: { op, ...args } }).catch((e) => {
+    if (op === "stop") stopped.current = true;
+    return request({ op, ...args }).catch((e) => {
+      if (op === "ask")
+        updateLast((m) => ({
+          ...m,
+          content: "The request could not be sent.",
+        }));
       setError(String(e));
       setPending("");
       setBusy(false);
@@ -170,59 +266,67 @@ function App() {
   }
   useEffect(() => {
     let active = true;
-    const off = listen<{ event: string; data: any }>(
-      "backend",
-      ({ payload: { event, data } }) => {
-        if (!active) return;
-        const state = current.current;
-        switch (event) {
-          case "index":
-            setStatus(data);
-            break;
-          case "error":
-            setPending("");
-            setError(data.message);
-            if (["ask", "models"].includes(data.op)) setOnline(false);
-            if (data.op === "engine") setBusy(false);
-            break;
-          case "models":
-            setPending("");
-            setModelUrl(state.draft.url);
-            setModels(data);
-            setOnline(true);
-            setDraft((d) => ({ ...d, model: d.model || data[0] || "" }));
-            break;
-          case "saved":
-            save("provider", state.draft);
-            setConfig(state.draft);
-            setKey("");
-            setForget(false);
-            setPending("");
-            setPanel(state.config.model ? "" : "Choose folders");
-            break;
-          case "sources":
-            updateLast((m) => ({ ...m, sources: data }));
-            break;
-          case "token":
-            setModelUrl(state.config.url);
-            setOnline(true);
-            updateLast((m) => ({ ...m, content: m.content + data }));
-            break;
-          case "done":
+    const off = subscribe(({ payload: { event, data } }) => {
+      if (!active) return;
+      const state = current.current;
+      switch (event) {
+        case "index":
+          setStatus(data);
+          break;
+        case "error":
+          setPending("");
+          setError(data.message);
+          if (data.op === "request") {
             setBusy(false);
-            updateLast((m) => ({
-              ...m,
-              content: m.content || "Response interrupted.",
-            }));
-            break;
-        }
-      },
-    );
+            if (state.busy)
+              updateLast((m) => ({ ...m, content: "Request rejected." }));
+          }
+          if (["ask", "models"].includes(data.op)) setOnline(false);
+          if (data.op === "engine") setBusy(false);
+          break;
+        case "models":
+          setPending("");
+          setModelUrl(state.draft.url);
+          setModels(data);
+          setOnline(true);
+          setDraft((d) => ({ ...d, model: d.model || data[0] || "" }));
+          break;
+        case "saved":
+          save("provider", state.draft);
+          if (state.config.url !== state.draft.url) {
+            setId("");
+            setQ("");
+          }
+          setConfig(state.draft);
+          setKey("");
+          setForget(false);
+          setPending("");
+          setPanel(state.config.model || hosted ? "" : "Choose folders");
+          break;
+        case "sources":
+          updateLast((m) => ({ ...m, sources: data }));
+          break;
+        case "token":
+          setModelUrl(state.config.url);
+          setOnline(true);
+          updateLast((m) => ({ ...m, content: m.content + data }));
+          break;
+        case "done":
+          setBusy(false);
+          updateLast((m) => ({
+            ...m,
+            content: stopped.current
+              ? (m.content + "\n\n*Stopped*").trim()
+              : m.content || "Response interrupted.",
+          }));
+          break;
+      }
+    });
     off
       .then(() => {
         if (!active) return;
-        scan(roots);
-        if (config.model) {
+        if (!hosted) scan(roots);
+        if (config.model || hosted) {
           setPending("models");
           send("models", { config });
         }
@@ -237,7 +341,8 @@ function App() {
     narrow.addEventListener("change", resize);
     const timer = setInterval(() => {
       const s = current.current;
-      if (s.roots.length && !s.busy && !s.scanning && !s.panel) scan(s.roots);
+      if (!hosted && s.roots.length && !s.busy && !s.scanning && !s.panel)
+        scan(s.roots);
     }, 120000);
     return () => {
       active = false;
@@ -258,7 +363,7 @@ function App() {
     }
   }, [chats, busy]);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
+    if (autoScroll.current) end.current?.scrollIntoView({ block: "nearest" });
   }, [chats, id]);
   useEffect(() => {
     paint(palette);
@@ -281,6 +386,8 @@ function App() {
     setTimeout(() => input.current?.focus(), 80);
   }
   function choose(chat: string) {
+    autoScroll.current = true;
+    setQ("");
     setId(chat);
     show("");
     if (innerWidth < 820) setCollapsed(true);
@@ -324,16 +431,25 @@ function App() {
   }
   function ask() {
     if (!q.trim() || busy || scanning) return;
-    const next = id || crypto.randomUUID();
-    const history = messages
-      .slice(-4)
-      .map(({ role, content }) => ({ role, content }));
+    autoScroll.current = true;
+    stopped.current = false;
+    const next =
+      id || Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+    // Never replay a turn to a provider that did not receive it originally.
+    const history = [];
+    for (const message of messages.slice(-4).reverse()) {
+      if (message.endpoint !== config.url) break;
+      history.unshift({
+        role: message.role,
+        content: message.content.slice(0, 1800),
+      });
+    }
     const chat: Chat = {
       id: next,
       messages: [
         ...messages,
-        { role: "user", content: q.trim() },
-        { role: "assistant", content: "" },
+        { role: "user", content: q.trim(), endpoint: config.url },
+        { role: "assistant", content: "", endpoint: config.url },
       ],
     };
     setChats([chat, ...chats.filter((c) => c.id !== next)]);
@@ -398,23 +514,28 @@ function App() {
   const folders = (
     <div className="stack">
       <p>
-        Your files stay in place. Epictetus builds a searchable index on this
-        device and checks for changes automatically.
+        {hosted
+          ? "The server indexes the read-only /documents mount. Update the mount on the host to change folders."
+          : "Epictetus reads your files without modifying them and checks for changes automatically."}
       </p>
-      <Button variant="outline" onClick={add}>
-        <FolderPlus />
-        Add folders
-      </Button>
+      {!hosted && (
+        <Button variant="outline" onClick={add}>
+          <FolderPlus />
+          Add folders
+        </Button>
+      )}
       {roots.map((r) => (
         <div className="row" key={r}>
           <FolderOpen />
           <span className="flex-1 break-all">{r}</span>
-          <Icon
-            title={"Remove " + r}
-            action={() => changeRoots(roots.filter((x) => x !== r))}
-          >
-            <X />
-          </Icon>
+          {!hosted && (
+            <Icon
+              title={"Remove " + r}
+              action={() => changeRoots(roots.filter((x) => x !== r))}
+            >
+              <X />
+            </Icon>
+          )}
         </div>
       ))}
       <div className="row muted">
@@ -446,87 +567,102 @@ function App() {
   );
   const connection = (
     <fieldset disabled={!!pending} className="stack">
-      <div className="switch">
-        {["Ollama", "OpenAI compatible"].map((p) => (
-          <button
-            key={p}
-            aria-pressed={draft.provider === p}
-            onClick={() => {
-              if (p !== draft.provider) {
+      {hosted ? (
+        <div className="server">
+          <div className="row">
+            <Server />
+            {draft.provider} · Managed by server
+          </div>
+          <p>{draft.url}</p>
+        </div>
+      ) : (
+        <>
+          <div className="switch">
+            {["Ollama", "OpenAI compatible"].map((p) => (
+              <button
+                key={p}
+                aria-pressed={draft.provider === p}
+                onClick={() => {
+                  if (p !== draft.provider) {
+                    setDraft({
+                      ...draft,
+                      provider: p,
+                      url:
+                        p === "Ollama"
+                          ? defaults.url
+                          : "https://api.openai.com/v1",
+                      model: "",
+                      useKey: false,
+                    });
+                    setModels([]);
+                    setOnline(false);
+                    setKey("");
+                    setForget(false);
+                  }
+                }}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+          <label>
+            Base URL
+            <input
+              value={draft.url}
+              onChange={(e) => {
                 setDraft({
                   ...draft,
-                  provider: p,
-                  url:
-                    p === "Ollama" ? defaults.url : "https://api.openai.com/v1",
+                  url: e.target.value,
                   model: "",
                   useKey: false,
                 });
-                setModels([]);
                 setOnline(false);
+                setModels([]);
                 setKey("");
                 setForget(false);
+              }}
+            />
+          </label>
+          <label>
+            API key <span className="muted font-normal">· Optional</span>
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder={
+                draft.useKey
+                  ? "Stored in system keychain"
+                  : "Stored only in your system keychain"
               }
-            }}
-          >
-            {p}
-          </button>
-        ))}
-      </div>
-      <label>
-        Base URL
-        <input
-          value={draft.url}
-          onChange={(e) => {
-            setDraft({
-              ...draft,
-              url: e.target.value,
-              model: "",
-              useKey: false,
-            });
-            setOnline(false);
-            setModels([]);
-            setKey("");
-            setForget(false);
-          }}
-        />
-      </label>
-      <label>
-        API key <span className="muted font-normal">· Optional</span>
-        <input
-          type="password"
-          autoComplete="off"
-          placeholder={
-            draft.useKey
-              ? "Stored in system keychain"
-              : "Stored only in your system keychain"
-          }
-          value={key}
-          onChange={(e) => {
-            setKey(e.target.value);
-            setDraft({
-              ...draft,
-              useKey:
-                !!e.target.value || (draft.url === config.url && config.useKey),
-            });
-            setForget(false);
-            setOnline(false);
-          }}
-        />
-      </label>
-      {config.useKey && draft.url === config.url && !key && (
-        <label className="row">
-          <input
-            type="checkbox"
-            checked={forget}
-            onChange={(e) => {
-              setForget(e.target.checked);
-              setDraft({ ...draft, useKey: !e.target.checked });
-            }}
-          />
-          Delete saved key on save
-        </label>
+              value={key}
+              onChange={(e) => {
+                setKey(e.target.value);
+                setDraft({
+                  ...draft,
+                  useKey:
+                    !!e.target.value ||
+                    (draft.url === config.url && config.useKey),
+                });
+                setForget(false);
+                setOnline(false);
+              }}
+            />
+          </label>
+          {config.useKey && draft.url === config.url && !key && (
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={forget}
+                onChange={(e) => {
+                  setForget(e.target.checked);
+                  setDraft({ ...draft, useKey: !e.target.checked });
+                }}
+              />
+              Delete saved key on save
+            </label>
+          )}
+        </>
       )}
-      <div className="flex items-end gap-2">
+      <div className="flex items-end gap-2 modelField">
         <label className="flex-1 min-w-0">
           Model ID
           <input
@@ -573,6 +709,13 @@ function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="shell">
+        {!collapsed && (
+          <button
+            className="scrim"
+            aria-label="Dismiss sidebar"
+            onClick={() => setCollapsed(true)}
+          />
+        )}
         {!collapsed && (
           <motion.aside
             initial={{ opacity: 0, x: -8 }}
@@ -626,8 +769,8 @@ function App() {
                     disabled={busy}
                     title="Delete conversation"
                     action={() => {
-                      setChats(chats.filter((x) => x.id !== c.id));
-                      if (id === c.id) fresh();
+                      setDeleting(c.id);
+                      show("Delete conversation?");
                     }}
                   >
                     <Trash2 />
@@ -694,11 +837,23 @@ function App() {
               <ShieldCheck />
               {remote(config.url) ? "Remote model" : "Local model"}
             </span>
+            {hosted && (
+              <Icon title="Lock library" action={lock}>
+                <LockKeyhole />
+              </Icon>
+            )}
             <Icon title="Commands" action={() => show("Commands")}>
               <Command />
             </Icon>
           </header>
-          <section className={messages.length ? "thread" : "welcome"}>
+          <section
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              autoScroll.current =
+                el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+            }}
+            className={messages.length ? "thread" : "welcome"}
+          >
             {messages.length ? (
               <div className="column">
                 {messages.map((m, i) =>
@@ -711,6 +866,39 @@ function App() {
                       <div className="row font-semibold mb-3">
                         <Logo />
                         Epictetus
+                        {m.content && (
+                          <div className="row ml-auto muted">
+                            <Icon
+                              title="Copy answer"
+                              action={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(
+                                    m.content,
+                                  );
+                                  setCopied(id + i);
+                                  setTimeout(() => setCopied(""), 1600);
+                                } catch {
+                                  setError(
+                                    "Clipboard unavailable. Select and copy the answer manually.",
+                                  );
+                                }
+                              }}
+                            >
+                              {copied === id + i ? <Check /> : <Copy />}
+                            </Icon>
+                            {i === messages.length - 1 && !busy && (
+                              <Icon
+                                title="Edit last question"
+                                action={() => {
+                                  setQ(messages[i - 1].content);
+                                  input.current?.focus();
+                                }}
+                              >
+                                <RotateCcw />
+                              </Icon>
+                            )}
+                          </div>
+                        )}
                       </div>
                       {m.content ? (
                         <Suspense fallback={m.content}>
@@ -723,7 +911,11 @@ function App() {
                           />
                         </Suspense>
                       ) : (
-                        <span className="muted">Searching your library…</span>
+                        <span className="muted">
+                          {m.sources
+                            ? "Generating an answer…"
+                            : "Searching your library…"}
+                        </span>
                       )}
                     </article>
                   ),
@@ -744,19 +936,37 @@ function App() {
                 <h1>Ask your library</h1>
                 <p>
                   {roots.length
-                    ? "Find answers across your local files, with sources."
+                    ? hosted
+                      ? "Search documents on your server, with sources."
+                      : "Find answers across your local files, with sources."
                     : "Add a folder to ground your answers in local files."}
                 </p>
               </motion.div>
             )}
           </section>
           <div className="column compose">
+            {scanning && (
+              <div className="small muted row scan" role="status">
+                <LoaderCircle className="animate-spin" />
+                <span className="truncate">
+                  {status.total
+                    ? "Indexing " +
+                      status.n +
+                      " of " +
+                      status.total +
+                      " · " +
+                      status.name
+                    : "Scanning your library…"}
+                </span>
+              </div>
+            )}
             {!panel && issue}
             <div className="composer">
               <textarea
                 ref={input}
                 aria-label="Message"
                 placeholder="Ask a question…"
+                maxLength={32000}
                 rows={2}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -852,7 +1062,9 @@ function App() {
                 <Logo />
                 Epictetus
                 <span className="ml-auto small muted">
-                  Step {onboarding ? "1" : "2"} of 2
+                  {hosted
+                    ? "Self-hosted"
+                    : "Step " + (onboarding ? "1" : "2") + " of 2"}
                 </span>
               </div>
             ) : (
@@ -869,8 +1081,9 @@ function App() {
             <Dialog.Title>{panel}</Dialog.Title>
             {onboarding && (
               <p className="mb-5">
-                Choose where answers come from. Your files and search index stay
-                on this device.
+                {hosted
+                  ? "Select a chat model. Your files and search index stay on the server."
+                  : "Choose where answers come from. Your files and search index stay on this device."}
               </p>
             )}
             {panel === "Settings" && (
@@ -945,9 +1158,7 @@ function App() {
                     variant="outline"
                     onClick={async () => {
                       try {
-                        await invoke("export_theme", {
-                          text: JSON.stringify(palette, null, 2),
-                        });
+                        await exportTheme(JSON.stringify(palette, null, 2));
                       } catch (e) {
                         setError(String(e));
                       }
@@ -1044,6 +1255,28 @@ function App() {
                 </pre>
               </div>
             )}
+            {panel === "Delete conversation?" && (
+              <div className="stack">
+                <p>
+                  Delete this conversation and its saved passages from this
+                  device? This cannot be undone.
+                </p>
+                <div className="row justify-end">
+                  <Button onClick={() => show("")}>Cancel</Button>
+                  <Button
+                    variant="outline"
+                    className="danger"
+                    onClick={() => {
+                      setChats(chats.filter((c) => c.id !== deleting));
+                      if (id === deleting) setId("");
+                      show("");
+                    }}
+                  >
+                    Delete conversation
+                  </Button>
+                </div>
+              </div>
+            )}
             {panel === "Commands" && (
               <div className="stack">
                 <input
@@ -1078,4 +1311,7 @@ function App() {
     </MotionConfig>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+paint(themes.Neutral);
+createRoot(document.getElementById("root")!).render(
+  hosted ? <Hosted /> : <App />,
+);

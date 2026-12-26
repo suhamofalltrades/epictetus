@@ -453,3 +453,123 @@ input[type="file"] {
     animation: none !important;
   }
 }
+.gate {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 16px;
+}
+.gateForm {
+  max-width: 420px;
+  width: 100%;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 30px;
+  border-radius: 18px;
+  box-shadow: 0 10px 40px #131c1510;
+}
+.gateForm h1 {
+  margin: 0;
+  font-size: 25px;
+}
+.gateForm .brand {
+  margin: 0 0 10px;
+}
+.gateForm details {
+  font-size: 12px;
+  color: var(--muted);
+}
+.gateForm summary {
+  cursor: pointer;
+}
+.gateForm pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.server {
+  background: var(--sidebar);
+  padding: 14px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.server p {
+  margin-top: 4px;
+}
+.scan {
+  margin: 7px 5px;
+}
+.danger {
+  color: var(--danger);
+}
+.scrim {
+  display: none;
+}
+textarea::placeholder,
+input::placeholder {
+  color: var(--muted);
+}
+.thread {
+  scrollbar-gutter: stable;
+}
+@media (max-width: 819px) {
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #101a1633;
+    z-index: 1;
+  }
+}
+@media (max-width: 560px) {
+  .modelField {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .dialog {
+    max-height: 95dvh;
+    padding: 18px;
+  }
+  .dialog .switch {
+    flex-wrap: wrap;
+  }
+  .welcome h1 {
+    font-size: 26px;
+  }
+  .welcome + .compose {
+    padding-bottom: 0;
+    margin-top: 20px;
+  }
+  .composer {
+    padding: 10px;
+  }
+  header button {
+    padding-inline: 6px;
+  }
+  .welcome + .compose .chip {
+    padding: 6px 9px;
+  }
+  .chat button:last-child {
+    opacity: 1;
+  }
+}
+@media (max-height: 660px) {
+  .welcome + .compose .chip {
+    display: none;
+  }
+  .welcome + .compose {
+    padding-bottom: 0;
+  }
+  main {
+    overflow-y: auto;
+  }
+  .thread {
+    min-height: 150px;
+  }
+}
+.prose + .sourceLabel {
+  font-size: 12px;
+  margin-top: 18px;
+  color: var(--muted);
+  line-height: 1.5;
+}

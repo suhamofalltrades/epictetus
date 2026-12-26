@@ -51,6 +51,8 @@ class Library(unittest.TestCase):
                 f"Cold index {elapsed:.3f}s, four queries {time.perf_counter() - start:.3f}s"
             )
             self.assertEqual(len(idx.search("car", 1, 9)[0]["body"]), 9)
+            self.assertEqual(idx.search("How old is the moon?"), [])
+            self.assertEqual(len(idx.search("QX9812")), 1)
             with patch.object(idx, "embed", side_effect=AssertionError):
                 self.assertEqual(idx.sync([root])["count"], 4)
             (root / "food.md").unlink()

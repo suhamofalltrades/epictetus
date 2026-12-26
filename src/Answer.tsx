@@ -69,8 +69,17 @@ export default function Answer({
           {content}
         </Markdown>
       </div>
+      {sources.length > 0 ? (
+        <p className="sourceLabel">
+          Retrieved passages · Check claims against the original text
+        </p>
+      ) : (
+        <p className="sourceLabel">
+          No matching passages were sent with this question.
+        </p>
+      )}
       {sources.length > 0 && (
-        <div className="flex flex-wrap gap-2 mt-4">
+        <div className="flex flex-wrap gap-2 mt-2">
           {sources.map((s, i) => (
             <button
               key={i}
