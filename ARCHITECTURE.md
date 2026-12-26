@@ -1,6 +1,6 @@
 # Architecture
 
-## Process boundary
+## Desktop process boundary
 
 Tauri 2 owns the window, native dialogs and a single child process. The React webview calls a Rust command that writes one JSON object per line to the engine. A reader thread forwards typed events on the private Tauri event bus. The engine listens on stdin only. Closing the pipe ends its read loop. No HTTP port, shell plugin or model-callable tools exist. A save dialog restricts theme export to user-selected JSON files.
 
@@ -14,10 +14,14 @@ PDF pages, DOCX headings and tables, HTML headings, CSV row groups, Markdown hea
 
 ## Query lifecycle
 
-FTS5 ranks up to 40 matches using Porter tokenization. sqlite-vec retrieves up to 40 nearest vectors by L2 distance. Reciprocal rank fusion sums `1 / (60 + rank)` at one-based ranks. The engine sends at most the configured evidence characters in rank order, truncating the final passage. This budget excludes the question, instructions, JSON framing and four preceding messages capped at 1,800 characters each. A character budget cannot guarantee fit in a particular model's token window.
+FTS5 ranks up to 40 matches using Porter tokenization. sqlite-vec retrieves up to 40 nearest vectors by L2 distance. Reciprocal rank fusion sums `1 / (60 + rank)` at one-based ranks. A lexical result wins a tie. Semantic results require L2 distance at most 1.17 on normalized vectors. Common English stop words are excluded from the lexical query, and duplicate excerpts are removed. The engine sends at most the configured evidence characters in rank order, truncating the final passage. This budget excludes the question, instructions, JSON framing and up to four consecutive preceding messages to the same URL capped at 1,800 characters each. A character budget cannot guarantee fit in a particular model's token window.
 
 Only numeric IDs and excerpt text enter the evidence array. The system prompt labels it untrusted. Ollama streams newline-delimited JSON and compatible chat completions stream SSE. Cancelling the asyncio task closes the HTTP stream. Providers may continue generating on their side. Markdown skips raw HTML and blocks model-provided images and navigation. Citation chips open the saved source snapshot even after files change.
 
 ## Limitations
 
-The model is English-oriented. Scanned PDFs require external OCR. Text must decode as UTF-8. Files over 16 MiB and DOCX archives expanding past 64 MiB are skipped. Large PDFs may still use substantial memory. Every scan reads candidate contents and does not reuse vectors across renames. The index has no relevance threshold, so unrelated nearest neighbors may be sent. A citation records the selected passage and does not verify a claim. Webview storage quotas limit chat history. A crash of the engine requires restarting the app.
+The model is English-oriented. Scanned PDFs require external OCR. Text must decode as UTF-8. Files over 16 MiB and DOCX archives expanding past 64 MiB are skipped. Large PDFs may still use substantial memory. Every scan reads candidate contents and does not reuse vectors across renames. A relevance floor reduces unrelated matches, but a keyword hit or similar passage may still be unrelated. A citation records the selected passage and does not verify a claim. Webview storage quotas limit chat history. A crash of the engine requires restarting the app.
+
+## Web process boundary
+
+In Docker, aiohttp serves the bundled React client and an authenticated WebSocket. It checks browser origin against Host and expects the access token in the first frame within ten seconds. Each connection owns its generation task. Disconnecting cancels it. A shared index worker scans the fixed read-only mount and broadcasts progress. The server reconstructs requests from an allowlist and injects its configured provider and key. The web client has no native bridge. No file browsing endpoint is exposed. See SELF_HOSTING.md for deployment boundaries.

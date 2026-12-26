@@ -33,3 +33,6 @@ A repeatable challenge with 200 nearly identical files and 600 sections found 30
 
 ## ARM validation
 The first native ARM64 container run exposed a 32-bit ELF library inside sqlite-vec 0.1.6's aarch64 wheel. Moved to 0.1.9 after verifying its AArch64 ELF header. An index created with 0.1.6 remained searchable and its entries could be removed with 0.1.9. Five tests and the 40/40 benchmark passed. Local Docker Compose passed access-control, mount and streaming checks on amd64.
+
+## 0.2 verification
+[Native container CI](https://github.com/suhamofalltrades/epictetus/actions/runs/51890816673) passed on Linux ARM64 and amd64 after the wheel correction. Both containers enforced an unprivileged UID and read-only library, rejected invalid tokens and foreign origins, and returned a streamed response from a fixture using indexed evidence. The Compose service also passed a local health check and the same access-control tests. An isolated Linux GNOME Secret Service session verified storage, lookup and deletion of a synthetic key through the frozen desktop process. Windows Credential Manager and Apple Keychain still need end-user verification.

@@ -2,7 +2,7 @@
 
 Report vulnerabilities privately to the repository owner through GitHub private vulnerability reporting if enabled. Otherwise open an issue requesting a private contact channel without exploit details. Do not include keys, private excerpts, paths or databases. Security fixes target the latest main branch during preview.
 
-## Data boundaries
+## Desktop data boundaries
 
 - Local files are read only. Hidden names, common dependency folders, credential-like names, environment files, symlinks and junctions are excluded. Filters are heuristic. A secret embedded in an ordinary document can be retrieved. Choose narrow folders you trust. Avoid untrusted shared directories, especially on Windows where checking path identity cannot eliminate every concurrent filesystem race.
 - The app stores extracted text, absolute paths, hashes and vectors in library.db in the Tauri app data directory for org.epictetus.desktop. Chats and passage snapshots live in webview local storage. Neither store is application-encrypted. Protect the OS account and disk. Removing a folder leaves prior conversations intact. Deletion is logical and does not securely erase prior bytes or backups.
@@ -10,3 +10,7 @@ Report vulnerabilities privately to the repository owner through GitHub private 
 - A remote server sees the question, limited history and selected text. Even a local server can forward content elsewhere. Verify your provider, use HTTPS off-device and start a new chat before changing trust domains. Users are responsible for rights to send material.
 - Treat output and citations as unverified. Prompt instructions reduce but cannot eliminate prompt injection. There is no tool execution path from answers. The app does not load model-provided images or open generated links.
 - The parsers run with user privileges in the engine process. They are not a sandbox for hostile files. Keep dependencies current.
+
+## Docker
+
+The web edition is a single-owner service. The access token authorizes the entire library and use of the server's provider. Use the default loopback binding, a trusted SSH tunnel or HTTPS. Protect the index volume and browser profile. Locking the web interface closes its socket but does not erase the browser profile. A browser on a shared machine is unsuitable for sensitive libraries. Read [the deployment guide](SELF_HOSTING.md) before exposing any port.

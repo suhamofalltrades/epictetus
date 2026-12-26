@@ -2,18 +2,39 @@
 
 Ask questions about folders on your computer. Epictetus searches your files locally, sends the most relevant excerpts to a model you choose and lets you inspect each source alongside the answer.
 
-[Download Epictetus v0.1.0-preview.1](https://github.com/suhamofalltrades/epictetus/releases/tag/v0.1.0-preview.1) · [SHA-256 checksums](https://github.com/suhamofalltrades/epictetus/releases/download/v0.1.0-preview.1/SHA256SUMS)
+[Download a release](https://github.com/suhamofalltrades/epictetus/releases) · [Self-host with Docker](SELF_HOSTING.md) · [Verification notes](PROGRESS.md)
 
-**Unsigned preview.** See [progress and platform verification](PROGRESS.md) before installing. Packages are available for Debian-compatible Linux x64, Windows x64 and Apple silicon macOS. The desktop bundle includes CPython, ONNX Runtime and a quantized English MiniLM embedding model. An inference server with a chat model is required. No Epictetus account, telemetry, Node.js, Python installation or Docker is required to use a packaged build.
+**Unsigned preview.** Each desktop package includes CPython, ONNX Runtime and a quantized English MiniLM embedding model. Connect your own chat model. No Epictetus account or separate Python, Node.js or Docker installation is needed for desktop.
+
+|System|Architecture|Package|
+|---|---|---|
+|Windows|x64|NSIS .exe|
+|macOS|Apple silicon and Intel|.dmg|
+|Debian-compatible Linux|ARM64 and x64|.deb|
+|Docker on Linux or Docker Desktop|ARM64 and x64|docker load archive or Compose|
+
+Windows on ARM has no native build. The Windows vector extension is only published for x64. 32-bit ARM is unsupported.
+
+## Self-host on a computer or home server
+
+For a quick build from this checkout, put a few non-sensitive files in a readable documents directory and connect a model endpoint accessible from Docker.
+
+```sh
+mkdir -p documents
+docker compose up -d --build
+docker compose exec epictetus cat /data/access-token
+```
+
+Open [localhost:8787](http://127.0.0.1:8787). The default endpoint is Ollama at host.docker.internal:11434. See the [single-owner deployment guide](SELF_HOSTING.md) for downloaded images, remote access, keys and read-only mounts.
 
 ## First conversation
 
 1. Start a local Ollama server with a chat model or choose an OpenAI-compatible provider. Ollama takes the server root such as `http://127.0.0.1:11434`. For OpenAI-compatible servers use the API base including any version prefix, such as `http://127.0.0.1:1234/v1`.
 2. Enter a key if required. Use **Test & discover** or enter the model ID directly. On servers without model listing, testing with a model ID may send a short “Reply OK” request.
-3. Pick folders and wait for the scan. Ask a specific question. Click a numbered citation or a file chip to read the indexed passage. Adding a folder includes it in the shared library for all chats.
+3. On desktop, pick folders and wait for the scan. Ask a specific question. Click a numbered citation or a file chip to read the indexed passage. Adding a folder includes it in the shared library for all chats.
 4. Open **Folders** to rescan, inspect warnings or remove a folder. Epictetus checks for changes at startup and every two minutes while idle. Changing the selection removes old index entries on the next successful scan. It never edits originals.
 
-**Privacy.** Choose loopback inference for local-only operation and verify that your server keeps requests local. Remote providers receive the question, selected passages and up to four prior messages. Changing providers in an existing conversation can disclose previous answers. Remote HTTP is unencrypted. Use HTTPS. Read [Security](SECURITY.md) before indexing private data.
+**Privacy.** Choose loopback inference for local-only operation and verify that your server keeps requests local. Remote providers receive the question, selected passages and up to four prior messages. When you switch URLs, messages sent to the old endpoint are excluded from new requests. Remote HTTP is unencrypted. Use HTTPS. Read [Security](SECURITY.md) before indexing private data.
 
 ## Controls
 
