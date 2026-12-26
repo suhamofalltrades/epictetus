@@ -25,6 +25,10 @@ The indexer rejects files with multiple hard links. Library search runs on the i
 
 Manual attachments bypass library filename filtering. Inspect each file before sending. The client converts images to JPEG and excludes image bytes from stored chats. Uploaded text becomes evidence in the saved chat. Models may repeat sensitive details in answers. Neither attachment type is added to the folder index. The provider may retain inputs. Opting into a backup allows the current question and all its evidence and files to reach a second service on retry, even when a primary request times out after delivery. This can incur charges at both providers.
 
-## Voice controls
+## Model audio
+
+For compatible audio models, pressing Send audio sends a mono WAV recording and recent same-endpoint conversation context directly to the selected provider through the engine. No separate speech service is used. Recordings and returned WAVs are transient. Chat history retains a voice-message marker and the assistant transcript. Provider retention rules still apply. Automatic routing is heuristic. For a general conversation without new library retrieval, select Chat. Start a fresh conversation to exclude prior context.
+
+## Browser voice for text models
 
 Microphone access is restricted to the same origin in the web edition. Speech recognition uses the browser or webview. Epictetus requests on-device recognition by default where supported. Allowing browser speech services may transmit audio to the browser vendor independently of the chat endpoint. Epictetus sends the reviewed transcript as an ordinary message only after you press Send. Spoken responses use a local voice and may expose library content to people nearby. Close voice mode before discussing sensitive information.

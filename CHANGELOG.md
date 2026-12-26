@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added model audio conversations, automatic chat and library routing, manual overrides and animated sliders with reduced-motion support.
+
 - Redesigned the chat composer, removed compact mode and added voice dictation, local reply playback and a searchable model picker.
 
 - Attach images or text, choose a thinking level and switch saved providers with an optional single backup.

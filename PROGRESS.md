@@ -65,3 +65,9 @@ The Linux ARM64 desktop build and extracted-engine smoke also passed after the w
 Removed compact mode from the composer, server and retrieval path. Added a searchable provider model list, a four-position thinking slider, browser dictation and local spoken replies. The preview answered the two-part museum question correctly using High with Qwen2.5, which receives evidence-checking instructions.
 
 Nine backend tests, production build, standalone engine smoke and Chromium desktop and mobile flows passed. The identifier benchmark scored 40/40 with a 6.71 s index and 103.4 MiB peak RSS. Browser tests use simulated speech APIs. Physical microphones, voices, platform webview support and live native reasoning endpoints remain unverified.
+
+## Model audio, general chat and animated controls
+
+- Added direct WAV input and output for compatible Chat Completions models. Browser dictation remains available for text models. Added Auto, Chat and Library modes and spring animation with reduced-motion handling to all three range inputs.
+- Eleven Python tests, three Chromium flows, the production build, lint and fresh-profile frozen-engine smoke passed. A synthetic Chromium microphone and loopback audio provider exercised model discovery, recording, submission, transcript rendering and the replay control. No physical microphone or commercial voice endpoint was tested.
+- Qwen answered the capital question without passages and the museum question with the correct opening-day passage. Automatic routing is heuristic. The hybrid identifier benchmark scored 40/40 at 107.8 MiB peak process RSS under concurrent load. That benchmark covers explicit library search only.

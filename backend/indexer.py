@@ -373,11 +373,11 @@ class Index:
             "errors": errors[:10],
         }
 
-    def search(self, query, limit=5, budget=6000):
+    def search(self, query, limit=5, budget=6000, strict=False):
         with closing(self.connect()) as db:
-            return self._search(db, query, limit, budget)
+            return self._search(db, query, limit, budget, strict)
 
-    def _search(self, db, query, limit, budget):
+    def _search(self, db, query, limit, budget, strict=False):
         scores = defaultdict(float)
         stop_words = {
             "a",
@@ -443,10 +443,10 @@ class Index:
                     "SELECT rowid,distance FROM vectors WHERE embedding MATCH ? AND k=40 ORDER BY distance",
                     (vec,),
                 )
-                if distance <= 1.17
+                if distance <= (1.08 if strict else 1.17)
             ]
         ]
-        if terms:
+        if terms and not strict:
             # Stable sorting preserves insertion order on exact RRF ties.
             # Prefer the lexical hit, especially for opaque identifiers.
             ranks.insert(

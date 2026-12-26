@@ -29,3 +29,9 @@ In Docker, aiohttp serves the bundled React client and an authenticated WebSocke
 ## Passage search
 
 The desktop pipe and authenticated web session accept a search operation with a query and retrieval settings. The engine waits for a ready index, runs the same hybrid search as chat and returns a matches event before provider setup. Results stay in the open dialog and are excluded from saved conversations. The browser sends queries to the self-hosted index. Conversation search filters messages in the client.
+
+## Routing and audio
+
+Chat bypasses retrieval. Library always runs hybrid search. Auto uses English intent patterns for direct chat and explicit document questions. Ambiguous requests use normalized semantic matches with L2 distance at most 1.08 and no keyword-only hits. Without matches the model gets an ordinary conversation prompt. The selector overrides the heuristic. This is a relevance decision, not a security boundary.
+
+For OpenAI-compatible Chat Completions, model discovery checks input and output audio modalities and recognizes GPT Audio and GPT-4o Audio model names. Model voice uses a reviewed 24 kHz PCM WAV, an input_audio part and a non-streaming text and WAV response with the alloy voice. Realtime-only, standalone transcription and speech synthesis endpoints use different protocols and are unsupported. The browser plays audio via Web Audio. The browser dictation path remains available on text models.

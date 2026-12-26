@@ -81,3 +81,67 @@ test("self-hosted onboarding, indexing, citations and locking", async ({
     server.kill();
   }
 });
+
+test.use({
+  launchOptions: {
+    executablePath: process.env.CHROME_BIN,
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
+  },
+});
+test("record, review and receive a model voice reply", async ({
+  page,
+  request,
+}) => {
+  const token = randomUUID();
+  const server = spawn(
+    process.env.WEB_PYTHON || "python",
+    ["tests/web_fixture.py"],
+    {
+      env: {
+        ...process.env,
+        PYTHONPATH: resolve("backend"),
+        TEST_TOKEN: token,
+        TEST_AUDIO: "1",
+      },
+      stdio: "inherit",
+    },
+  );
+  const url = "http://127.0.0.1:1421";
+  try {
+    await expect
+      .poll(
+        async () => {
+          try {
+            return (await request.get(url + "/health")).ok();
+          } catch {
+            return false;
+          }
+        },
+        { timeout: 15000 },
+      )
+      .toBe(true);
+
+    await page.goto(url);
+    await page.getByLabel("Access token").fill(token);
+    await page.getByText("Unlock library").click();
+    await expect(page.getByLabel("Connected", { exact: true })).toBeVisible();
+    await page.getByLabel("Voice mode", { exact: true }).click();
+    await page.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(page.getByText("Recording", { exact: true })).toBeVisible();
+    await page.waitForTimeout(900);
+    await page.getByRole("button", { name: "Finish" }).click();
+    await page.getByRole("button", { name: "Send audio" }).click();
+    await expect(
+      page.getByText("Audio received", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Replay", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.chats)).not.toContain(
+      "UklGR",
+    );
+  } finally {
+    server.kill();
+  }
+});

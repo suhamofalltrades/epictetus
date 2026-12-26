@@ -1,3 +1,6 @@
+import { ModelVoice } from "./ModelVoice";
+import { Slider } from "./Slider";
+import { AnimatePresence } from "motion/react";
 import { readFile, type Attachment } from "./files";
 import { Voice } from "./Voice";
 import { AudioLines, Brain } from "lucide-react";
@@ -204,6 +207,18 @@ function App({ server }: { server?: ServerConfig }) {
   const [files, setFiles] = useState<Attachment[]>([]);
   const [reading, setReading] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState("auto");
+  const [voiceModels, setVoiceModels] = useState<{
+    url: string;
+    ids: string[];
+  }>({ url: "", ids: [] });
+  const [audio, setAudio] = useState("");
+  const supportsVoice = (model: string) =>
+    config.provider !== "Ollama" &&
+    ((voiceModels.url === config.url && voiceModels.ids.includes(model)) ||
+      /^(gpt-audio|gpt-4o(-mini)?-audio)(-|$)/i.test(
+        model.split("/").pop() || "",
+      ));
   const [voice, setVoice] = useState(false);
   const levels = ["Auto", "Low", "Medium", "High"];
   const [level, setLevel] = useState(0);
@@ -309,6 +324,12 @@ function App({ server }: { server?: ServerConfig }) {
           }
           if (["ask", "models"].includes(data.op)) setOnline(false);
           if (data.op === "engine") setBusy(false);
+          break;
+        case "voiceModels":
+          setVoiceModels({ url: state.draft.url, ids: data });
+          break;
+        case "audio":
+          setAudio(data);
           break;
         case "models":
           setPending("");
@@ -435,11 +456,15 @@ function App({ server }: { server?: ServerConfig }) {
     setForget(false);
     setTab("Connection");
     setPanel(name);
-    if (name) setVoice(false);
+    if (name) {
+      setVoice(false);
+      setAudio("");
+    }
   }
   function fresh() {
     if (busy || reading) return;
     setVoice(false);
+    setAudio("");
     show("");
     setFiles([]);
     setId("");
@@ -452,6 +477,7 @@ function App({ server }: { server?: ServerConfig }) {
     setQ("");
     setFiles([]);
     setVoice(false);
+    setAudio("");
     setId(chat);
     show("");
     if (innerWidth < 820) setCollapsed(true);
@@ -493,8 +519,16 @@ function App({ server }: { server?: ServerConfig }) {
     save("roots", paths);
     scan(paths);
   }
-  function ask() {
-    if (!q.trim() || busy || scanning || reading || pending) return;
+  function ask(recording?: string) {
+    if (
+      (!recording && !q.trim()) ||
+      busy ||
+      (scanning && mode === "library" && !recording) ||
+      reading ||
+      pending
+    )
+      return;
+    setAudio("");
     autoScroll.current = true;
     routed.current = false;
     stopped.current = false;
@@ -515,7 +549,7 @@ function App({ server }: { server?: ServerConfig }) {
         ...messages,
         {
           role: "user",
-          content: q.trim(),
+          content: recording ? "Voice message" : q.trim(),
           note: files.length
             ? files.length + " attached · this turn only"
             : undefined,
@@ -528,16 +562,18 @@ function App({ server }: { server?: ServerConfig }) {
     setId(next);
     setBusy(true);
     setError("");
-    setQ("");
+    if (!recording) setQ("");
     send("ask", {
-      q: q.trim(),
+      recording,
+      mode,
+      q: recording ? "Answer the spoken question." : q.trim(),
       config,
       history,
       effort: level ? levels[level].toLowerCase() : undefined,
       fallback,
-      files: files.map(({ type, data }) => ({ type, data })),
+      files: recording ? [] : files.map(({ type, data }) => ({ type, data })),
     });
-    setFiles([]);
+    if (!recording) setFiles([]);
   }
   function submit(op: string) {
     setError("");
@@ -1057,7 +1093,21 @@ function App({ server }: { server?: ServerConfig }) {
                 {fallback.url} ({fallback.model})
               </div>
             )}
-            {voice && (
+            {voice && supportsVoice(config.model) && (
+              <ModelVoice
+                key={config.model}
+                model={config.model}
+                url={config.url}
+                send={ask}
+                reply={audio}
+                busy={busy || !!pending || reading}
+                close={() => {
+                  setVoice(false);
+                  setAudio("");
+                }}
+              />
+            )}
+            {voice && !supportsVoice(config.model) && (
               <Voice
                 busy={busy}
                 reply={messages.at(-1)?.content || ""}
@@ -1068,42 +1118,61 @@ function App({ server }: { server?: ServerConfig }) {
                 close={() => setVoice(false)}
               />
             )}
-            {thinking && (
-              <div className="voiceBox">
-                <div className="row">
-                  <strong>Thinking level</strong>
-                  <span className="ml-auto">{levels[level]}</span>
-                  <Icon
-                    title="Close thinking controls"
-                    action={() => setThinking(false)}
-                  >
-                    <X />
-                  </Icon>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="3"
-                  step="1"
-                  value={level}
-                  aria-label="Reasoning effort"
-                  aria-valuetext={levels[level]}
-                  onChange={(e) => setLevel(Number(e.target.value))}
-                />
-                <div className="flex justify-between small">
-                  {levels.map((l, i) => (
-                    <button key={l} onClick={() => setLevel(i)}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-                <p className="small muted">
-                  Auto uses model defaults. Other levels adjust reasoning on
-                  supported models or guide how carefully the model checks
-                  evidence.
-                </p>
-              </div>
-            )}
+            <AnimatePresence>
+              {thinking && (
+                <motion.div
+                  className="voiceBox"
+                  initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <div className="row">
+                    <strong>Thinking level</strong>
+                    <motion.span
+                      className="ml-auto accent font-semibold"
+                      key={level}
+                      initial={{ opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                    >
+                      {levels[level]}
+                    </motion.span>
+                    <Icon
+                      title="Close thinking controls"
+                      action={() => setThinking(false)}
+                    >
+                      <X />
+                    </Icon>
+                  </div>
+                  <Slider
+                    min="0"
+                    max="3"
+                    step="1"
+                    value={level}
+                    aria-label="Reasoning effort"
+                    aria-valuetext={levels[level]}
+                    onChange={(e) => setLevel(Number(e.target.value))}
+                  />
+                  <div className="flex justify-between small">
+                    {levels.map((l, i) => (
+                      <button
+                        className="level"
+                        aria-pressed={level === i}
+                        key={l}
+                        onClick={() => setLevel(i)}
+                      >
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="small muted">
+                    Auto uses model defaults. Other levels adjust reasoning on
+                    supported models or guide how carefully the model checks
+                    evidence.
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
             <div className="composer">
               <input
                 hidden
@@ -1203,6 +1272,17 @@ function App({ server }: { server?: ServerConfig }) {
                   <Brain />
                   {level ? levels[level] : "Think"}
                 </button>
+                <select
+                  className="routing"
+                  aria-label="Library use"
+                  title="Auto checks for relevant files. Chat skips retrieval. Library always searches."
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="chat">Chat</option>
+                  <option value="library">Library</option>
+                </select>
                 <Button
                   aria-label="Choose folders"
                   disabled={busy}
@@ -1225,6 +1305,7 @@ function App({ server }: { server?: ServerConfig }) {
                   title="Voice mode"
                   aria-pressed={voice}
                   onClick={() => {
+                    setAudio("");
                     setVoice(!voice);
                     setThinking(false);
                   }}
@@ -1236,7 +1317,11 @@ function App({ server }: { server?: ServerConfig }) {
                   size="icon"
                   aria-label={busy ? "Stop response" : "Send message"}
                   disabled={
-                    !busy && (!q.trim() || scanning || reading || !!pending)
+                    !busy &&
+                    (!q.trim() ||
+                      (mode === "library" && scanning) ||
+                      reading ||
+                      !!pending)
                   }
                   onClick={() => (busy ? send("stop") : ask())}
                 >
@@ -1397,8 +1482,7 @@ function App({ server }: { server?: ServerConfig }) {
                 </p>
                 <label>
                   Maximum passages · {draft.limit}
-                  <input
-                    type="range"
+                  <Slider
                     min="1"
                     max="20"
                     value={draft.limit}
@@ -1409,8 +1493,7 @@ function App({ server }: { server?: ServerConfig }) {
                 </label>
                 <label>
                   Evidence characters · {draft.budget}
-                  <input
-                    type="range"
+                  <Slider
                     min="500"
                     max="40000"
                     step="500"
@@ -1479,6 +1562,12 @@ function App({ server }: { server?: ServerConfig }) {
                         }}
                       >
                         {m}
+                        {supportsVoice(m) && (
+                          <span className="row small accent">
+                            <AudioLines />
+                            Voice
+                          </span>
+                        )}
                         {m === config.model && <Check />}
                       </Button>
                     ))}

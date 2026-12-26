@@ -264,3 +264,58 @@ class Thinking(unittest.TestCase):
                 self.assertEqual(body[key], "high")
             else:
                 self.assertIn("cross-check", body["messages"][0]["content"])
+
+
+class ChatAndVoice(unittest.IsolatedAsyncioTestCase):
+    async def test_general(self):
+        from unittest.mock import Mock
+
+        index = Mock()
+        e = Engine(index=index)
+        e.ready = True
+
+        async def fake(config, messages):
+            self.assertEqual(messages[-1]["content"], "Write a poem about birds")
+            self.assertNotIn("evidence", str(messages))
+            yield "Birds"
+
+        with patch("engine.provider", fake), patch("engine.emit") as out:
+            await e.handle(dict(op="ask", q="Write a poem about birds", history=[]))
+            index.search.assert_not_called()
+            out.assert_any_call("token", "Birds")
+
+    async def test_audio(self):
+        import json
+
+        import httpx
+
+        seen = []
+
+        async def respond(request):
+            seen.append(json.loads(request.content))
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {"message": {"audio": {"data": "UklGRg==", "transcript": "Hi"}}}
+                    ]
+                },
+            )
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        cfg = dict(
+            url="https://example.org", model="gpt-audio", provider="OpenAI compatible"
+        )
+        with (
+            patch("engine.httpx.AsyncClient", return_value=client),
+            patch("engine.emit") as out,
+        ):
+            await Engine(index=object()).handle(
+                dict(op="ask", q="Voice", recording="UklGRg==", config=cfg, history=[])
+            )
+            out.assert_any_call("audio", "UklGRg==")
+            out.assert_any_call("token", "Hi")
+        self.assertEqual(
+            seen[0]["messages"][-1]["content"][1]["input_audio"]["format"], "wav"
+        )
+        self.assertEqual(seen[0]["modalities"], ["text", "audio"])

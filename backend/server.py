@@ -79,7 +79,12 @@ def command(raw, config):
         backup = config.get("backup")
         if backup and raw.get("fallback") == public_backup(config):
             result["fallback"] = backup
-        result.update(files=raw.get("files", []), effort=raw.get("effort"))
+        result.update(
+            files=raw.get("files", []),
+            effort=raw.get("effort"),
+            recording=raw.get("recording"),
+            mode=raw.get("mode"),
+        )
     if op in ("ask", "search"):
         q = raw.get("q")
         history = raw.get("history", [])
