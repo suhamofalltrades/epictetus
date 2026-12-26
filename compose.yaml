@@ -1,0 +1,28 @@
+services:
+  epictetus:
+    build: .
+    image: epictetus:0.2.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8787}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      PROVIDER: ${PROVIDER:-ollama}
+      LLM_URL: ${LLM_URL:-http://host.docker.internal:11434}
+      MODEL_ID: ${MODEL_ID:-}
+    volumes:
+      - type: bind
+        source: ${DOCUMENTS:-./documents}
+        target: /documents
+        read_only: true
+        bind:
+          create_host_path: false
+      - epictetus-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  epictetus-data:

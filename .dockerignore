@@ -1,0 +1,15 @@
+**
+!backend/
+!backend/*.py
+!src/
+!src/**
+!licenses/
+!licenses/**
+!requirements*.txt
+!index.html
+!icon.svg
+!tsconfig.json
+!vite.config.ts
+!package*.json
+!fetch_model.py
+!LICENSE

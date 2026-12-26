@@ -16,6 +16,12 @@ jobs:
           - os: ubuntu-24.04
             bundle: deb
             pattern: deb/*.deb
+          - os: ubuntu-24.04-arm
+            bundle: deb
+            pattern: deb/*.deb
+          - os: macos-15-intel
+            bundle: dmg
+            pattern: dmg/*.dmg
           - os: windows-latest
             bundle: nsis
             pattern: nsis/*.exe
@@ -53,10 +59,11 @@ jobs:
           npm ci
           npm run build
       - name: Verify chat in Chromium
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
+          uv pip install -r requirements-web.txt
           npx playwright install --with-deps chromium
-          npx playwright test
+          WEB_PYTHON="$PWD/.venv/bin/python" npx playwright test
       - name: Package native installer
         run: npm run tauri -- build --ci --bundles ${{ matrix.bundle }}
       - name: Check extracted Debian package
@@ -64,8 +71,8 @@ jobs:
         run: |
           dpkg-deb -x src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/unpacked"
           uv run --no-project python smoke.py "$(find "$RUNNER_TEMP/unpacked" -type f -path '*/engine/engine' -print -quit)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
-          name: Epictetus-${{ matrix.bundle }}
+          name: Epictetus-${{ matrix.os }}
           path: src-tauri/target/release/bundle/${{ matrix.pattern }}
           if-no-files-found: error
