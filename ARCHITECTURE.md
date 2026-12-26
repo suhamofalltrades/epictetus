@@ -25,3 +25,7 @@ The model is English-oriented. Scanned PDFs require external OCR. Text must deco
 ## Web process boundary
 
 In Docker, aiohttp serves the bundled React client and an authenticated WebSocket. It checks browser origin against Host and expects the access token in the first frame within ten seconds. Each connection owns its generation task. Disconnecting cancels it. A shared index worker scans the fixed read-only mount and broadcasts progress. The server reconstructs requests from an allowlist and injects its configured provider and key. The web client has no native bridge. No file browsing endpoint is exposed. See SELF_HOSTING.md for deployment boundaries.
+
+## Passage search
+
+The desktop pipe and authenticated web session accept a search operation with a query and retrieval settings. The engine waits for a ready index, runs the same hybrid search as chat and returns a matches event before provider setup. Results stay in the open dialog and are excluded from saved conversations. The browser sends queries to the self-hosted index. Conversation search filters messages in the client.

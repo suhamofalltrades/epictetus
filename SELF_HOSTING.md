@@ -55,3 +55,7 @@ docker compose exec epictetus cat /data/access-token
 - Changes are picked up every two minutes or via **Folders → Refresh index**. To add more sources, mount additional read-only directories beneath /documents. Use actual directories because links are skipped. Do not mount the index or credentials there.
 - Check `docker compose ps` and `docker compose logs epictetus` for startup issues. Health checks confirm the web service is running. Model reachability and document warnings appear separately in the UI. Restart after changing the API key. Recreate the service after changing environment variables. Preserve the data volume across upgrades.
 - The data volume contains extracted text, embeddings and the access token. Protect it like the originals. Stop the service and replace /data/access-token with a new random token of at least 32 characters to rotate it. Restart to disconnect prior sessions. Keep the file readable only by the container user.
+
+## Upgrading from the 0.2 preview to main
+
+Use HTTPS for provider keys outside the container's loopback interface, including host.docker.internal. The provider must support uncompressed responses. Rebuild with `docker compose up -d --build` to include the [changes on main](CHANGELOG.md). The published 0.2 archive contains the previous code. Only eight authenticated browser sessions can be active at once. Close unused tabs to free sessions.

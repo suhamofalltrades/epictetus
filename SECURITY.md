@@ -14,3 +14,9 @@ Report vulnerabilities privately to the repository owner through GitHub private 
 ## Docker
 
 The web edition is a single-owner service. The access token authorizes the entire library and use of the server's provider. Use the default loopback binding, a trusted SSH tunnel or HTTPS. Protect the index volume and browser profile. Locking the web interface closes its socket but does not erase the browser profile. A browser on a shared machine is unsuitable for sensitive libraries. Read [the deployment guide](SELF_HOSTING.md) before exposing any port.
+
+## Additional controls on main
+
+API keys require HTTPS except on localhost, 127.0.0.1 and ::1. Plain HTTP without a key can still expose documents on the network. Provider discovery is limited to 2 MiB and chat streams to 8 MiB, with a 512 KiB event limit and 128,000 characters per answer. Providers must honor the identity encoding request. These limits do not sandbox the provider or document parser.
+
+The indexer rejects files with multiple hard links. Library search runs on the indexing machine without calling the chat provider. In web mode the query and passages still cross the browser-to-server connection. Authenticated web sessions are capped at eight. Apply connection and request rate limits at a trusted reverse proxy before allowing remote access.

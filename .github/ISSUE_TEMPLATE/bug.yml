@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a reproducible problem with the desktop app or web edition.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For vulnerabilities, follow [SECURITY.md](https://github.com/suhamofalltrades/epictetus/blob/main/SECURITY.md). Use sample documents and redact keys, tokens, private paths and provider URLs.
+  - type: input
+    id: platform
+    attributes:
+      label: Version and environment
+      placeholder: e.g. preview tag or commit, Debian ARM64, Docker, Ollama
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce with synthetic data
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Include any redacted error message.
+    validations:
+      required: true

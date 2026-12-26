@@ -1,8 +1,26 @@
-# Epictetus
+<p align="center"><img src="icon.svg" width="68" alt=""></p>
+<h1 align="center">Epictetus</h1>
+<p align="center"><strong>Search your files locally. Ask questions with a model you choose.</strong></p>
 
-Ask questions about folders on your computer. Epictetus searches your files locally, sends the most relevant excerpts to a model you choose and lets you inspect each source alongside the answer.
+[![Desktop CI](https://github.com/suhamofalltrades/epictetus/actions/workflows/ci.yml/badge.svg)](https://github.com/suhamofalltrades/epictetus/actions/workflows/ci.yml)
+[![Container images](https://github.com/suhamofalltrades/epictetus/actions/workflows/images.yml/badge.svg)](https://github.com/suhamofalltrades/epictetus/actions/workflows/images.yml)
+[![MIT License](https://img.shields.io/badge/license-MIT-20644e)](LICENSE)
+
+Epictetus combines keyword and semantic search across PDFs, Word documents, notes, spreadsheets in CSV format, HTML and source code. Connect Ollama or an OpenAI-compatible server for streamed answers with inspectable sources. Embeddings and the search index stay on the machine running Epictetus.
 
 [Download v0.2.0-preview.1](https://github.com/suhamofalltrades/epictetus/releases/tag/v0.2.0-preview.1) · [Self-host with Docker](SELF_HOSTING.md) · [Verification notes](PROGRESS.md)
+
+![Epictetus web workspace with a local model and three indexed documents](docs/workspace.png)
+
+## Find a passage or ask a question
+
+- **Search library** finds matching text without sending your query to the chat provider. Expand a result to read the indexed passage, section and file path. [View a search example](docs/search.png).
+- **New chat** sends the question and selected evidence to your configured provider. Check the retrieved passages before relying on an answer.
+- **Search chats** finds words in any question or reply. Press Ctrl or ⌘ K to open it.
+
+The screenshots show the current source build with sample files. Library search, full conversation search and the latest [security changes](CHANGELOG.md) are on main. The packaged preview predates these changes.
+
+## Desktop and Docker downloads
 
 **Unsigned preview.** Each desktop package includes CPython, ONNX Runtime and a quantized English MiniLM embedding model. Connect your own chat model. No Epictetus account or separate Python, Node.js or Docker installation is needed for desktop.
 
@@ -34,7 +52,7 @@ Open [localhost:8787](http://127.0.0.1:8787). The default endpoint is Ollama at 
 3. On desktop, pick folders and wait for the scan. Ask a specific question. Click a numbered citation or a file chip to read the indexed passage. Adding a folder includes it in the shared library for all chats.
 4. Open **Folders** to rescan, inspect warnings or remove a folder. Epictetus checks for changes at startup and every two minutes while idle. Changing the selection removes old index entries on the next successful scan. It never edits originals.
 
-**Privacy.** Choose loopback inference for local-only operation and verify that your server keeps requests local. Remote providers receive the question, selected passages and up to four prior messages. When you switch URLs, messages sent to the old endpoint are excluded from new requests. Remote HTTP is unencrypted. Use HTTPS. Read [Security](SECURITY.md) before indexing private data.
+**Privacy.** Choose loopback inference for local-only operation and verify that your server keeps requests local. Remote providers receive the question, selected passages and up to four prior messages. When you switch URLs, messages sent to the old endpoint are excluded from new requests. Remote HTTP is unencrypted. The current source build requires HTTPS for API keys outside loopback. Read [Security](SECURITY.md) before indexing private data.
 
 ## Controls
 

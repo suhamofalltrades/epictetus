@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest an improvement to a workflow.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to accomplish?
+      description: Describe your workflow and what gets in the way. Use fictional examples.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How would you like Epictetus to help?
+      description: Mention the platforms affected and any privacy or performance considerations.
