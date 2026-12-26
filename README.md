@@ -2,7 +2,7 @@
 
 Ask questions about folders on your computer. Epictetus searches your files locally, sends the most relevant excerpts to a model you choose and lets you inspect each source alongside the answer.
 
-[Download a release](https://github.com/suhamofalltrades/epictetus/releases) · [Self-host with Docker](SELF_HOSTING.md) · [Verification notes](PROGRESS.md)
+[Download v0.2.0-preview.1](https://github.com/suhamofalltrades/epictetus/releases/tag/v0.2.0-preview.1) · [Self-host with Docker](SELF_HOSTING.md) · [Verification notes](PROGRESS.md)
 
 **Unsigned preview.** Each desktop package includes CPython, ONNX Runtime and a quantized English MiniLM embedding model. Connect your own chat model. No Epictetus account or separate Python, Node.js or Docker installation is needed for desktop.
 
