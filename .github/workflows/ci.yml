@@ -71,7 +71,7 @@ jobs:
         run: |
           dpkg-deb -x src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/unpacked"
           uv run --no-project python smoke.py "$(find "$RUNNER_TEMP/unpacked" -type f -path '*/engine/engine' -print -quit)"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: Epictetus-${{ matrix.os }}
           path: src-tauri/target/release/bundle/${{ matrix.pattern }}
